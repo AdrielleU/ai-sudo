@@ -207,9 +207,16 @@ fn set_up(name: &str, new: bool) -> Result<(), String> {
     }
     println!("\n{}\n", text.as_str());
     println!("Any authenticator app will do. It is shown once; an AI outside the box could read it now.");
-    let code = prompt("Code that the app shows now: ")?;
-    if !daemon::use_code(&secret[..], name, &code)? {
-        return Err("that code does not match. Nothing was changed".into());
+    let mut question = "Code that the app shows now: ";
+    let mut tries = 0;
+    while !daemon::use_code(&secret[..], name, &prompt(question)?)? {
+        tries += 1;
+        if tries == 3 {
+            return Err(
+                "those codes do not match. Nothing was changed. Is the time right on both devices?".into()
+            );
+        }
+        question = "That one does not match. Wait for the next code, then type it: ";
     }
     files::replace(&path, &text)?;
     drop(screen);

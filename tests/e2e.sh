@@ -69,7 +69,7 @@ if pid == 0:
     os.execvp("ai-sudo", ["ai-sudo", "set-up", "ann", "--new"])
 seen = b""
 while b"shows now: " not in seen: seen += os.read(fd, 4096)
-os.write(fd, b"000\n")
+os.write(fd, b"000\n" * 3)
 try:
     while True:
         part = os.read(fd, 4096)
@@ -80,7 +80,7 @@ sys.stdout.buffer.write(seen)
 P
 }
 got=$(screen 40 120); has "Scan this QR code" "$got"; has "▀" "$got"; has $'\e[?1049h' "$got"
-after=${got##*$'\e[?1049l'}; has "does not match" "$after"; [[ ! "$after" =~ [A-Z2-7]{32} ]]
+after=${got##*$'\e[?1049l'}; has "do not match" "$after"; [[ ! "$after" =~ [A-Z2-7]{32} ]]
 [[ -z "${SHOW:-}" ]] || printf '%s' "$got" >"$SHOW"
 got=$(screen 24 80); has "make this window larger" "$got"; [[ "$got" != *▀* && "$got" =~ [A-Z2-7]{32} ]]
 has "ann has one" "$(ai-sudo set-up ann 2>&1 || true)"; has "600 root" "$(stat -c '%a %U' /etc/ai-sudo/approvers/ann)"

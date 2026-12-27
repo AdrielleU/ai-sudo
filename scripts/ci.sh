@@ -47,6 +47,10 @@ installing() {
   want "ok)" "$(on runuser -u ann -- ai-sudo ask failed)"
   want "no authenticator yet" "$(on bash -c 'echo 123456 | runuser -u ann -- ai-sudo approve 1')"
   want "700 root" "$(on stat -c '%a %U' /var/lib/ai-sudo)"
+  want "ok" "$(python3 tests/install-offer.py "$machine" n)" # the offer to connect the authenticator app
+  want "ok" "$(python3 tests/install-offer.py "$machine" y)"
+  want "600 root" "$(on stat -c '%a %U' /etc/ai-sudo/approvers/ann)"
+  want "ok: ai-sudo is running" "$(on /new/install.sh ann)" # and it is not offered again
   want "ok: ai-sudo is gone" "$(on /new/uninstall.sh)"
   want "No such file" "$(on ls /etc/ai-sudo /usr/local/sbin/ai-sudo)"
   echo "ok: installed, updated and removed"

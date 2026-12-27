@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Install or update ai-sudo on this machine. Run as root, from the folder that has the ai-sudo program next to it:
-#   ./install.sh YOUR-USERNAME
-# Installs the program and starts its service. Makes no user. Existing rules are kept.
-# On Ubuntu it also adds an AppArmor profile, so that the box may be made.
-# Undo: systemctl disable --now ai-sudo; the AI can then ask for nothing any more.
+# Install or update ai-sudo on this machine, and connect your authenticator app:
+#   sudo ./install.sh [USERNAME]
+# USERNAME approves what the AI asks for; without it, the one who runs sudo. Existing rules are kept. The first time, a
+# rules.toml next to this file is used, or else the example. Makes no user.
+# On Ubuntu it also adds an AppArmor profile, so that the box may be made. Undo: sudo ./uninstall.sh
 set -euo pipefail
 fail() { echo "FAILED: $*" >&2; exit 1; }
-person=${1:-}
+person=${1:-${SUDO_USER:-}}
 [[ $(id -u) == 0 ]] || fail "run it as root"
-[[ -n "$person" && "$person" != root ]] || fail "say who approves: ./install.sh YOUR-USERNAME"
+[[ -n "$person" && "$person" != root ]] || fail "say who approves: sudo ./install.sh YOUR-USERNAME"
 [[ "$person" =~ ^[a-z_][a-z0-9_-]*$ ]] && grep -q "^$person:" /etc/passwd || fail "there is no user $person on this machine"
 here=$(dirname "$(readlink -f "$0")")
 "$here/ai-sudo" help >/dev/null || fail "the program does not run on this machine"
@@ -18,8 +18,12 @@ install -d -m 700 /etc/ai-sudo/approvers
 install -m 755 "$here/ai-sudo" /usr/local/sbin/ai-sudo
 install -m 644 "$here/ai-sudo.service" /etc/systemd/system/ai-sudo.service
 if [[ ! -e /etc/ai-sudo/rules.toml ]]; then
-  sed "s/\"ann\"/\"$person\"/" "$here/rules.example.toml" >/etc/ai-sudo/rules.toml
-  chmod 644 /etc/ai-sudo/rules.toml
+  if [[ -e "$here/rules.toml" ]]; then
+    install -m 644 "$here/rules.toml" /etc/ai-sudo/rules.toml
+  else
+    sed "s/\"ann\"/\"$person\"/" "$here/rules.example.toml" >/etc/ai-sudo/rules.toml
+    chmod 644 /etc/ai-sudo/rules.toml
+  fi
 fi
 /usr/local/sbin/ai-sudo check
 # Ubuntu lets only programs with a profile make a box.
@@ -34,4 +38,18 @@ systemctl restart ai-sudo
 sleep 1
 systemctl is-active -q ai-sudo || fail "it did not start. See: journalctl -u ai-sudo"
 echo "ok: ai-sudo is running"
-[[ -e "/etc/ai-sudo/approvers/$person" ]] || echo "Next, connect your authenticator app: sudo /usr/local/sbin/ai-sudo set-up $person"
+
+[[ ! -e "/etc/ai-sudo/approvers/$person" ]] || exit 0
+later="sudo /usr/local/sbin/ai-sudo set-up $person"
+if [[ -t 0 && -t 1 ]]; then
+  echo
+  echo "Next, connect your authenticator app. It shows a QR code and a secret key, once."
+  echo "First close every AI that runs outside the box: it could read them."
+  read -r -p "Connect it now? [Y/n] " answer
+  if [[ "${answer,,}" != n* ]]; then
+    /usr/local/sbin/ai-sudo set-up "$person" || fail "not connected yet. Try again with: $later"
+    echo "Now start an AI with: ai-sudo box COMMAND"
+    exit 0
+  fi
+fi
+echo "Later, connect your authenticator app: $later"
