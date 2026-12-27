@@ -31,7 +31,7 @@ else:
     digest = hmac.new(base64.b32decode(key), struct.pack(">Q", int(time.time()) // 30), hashlib.sha1).digest()
     at = digest[19] & 15
     os.write(fd, b"%06d\n" % ((struct.unpack(">I", digest[at : at + 4])[0] & 0x7FFFFFFF) % 1000000))
-    until("ai-sudo box COMMAND")
+    until("ai-sudo claude")
     assert "ok: ann approves with this app" in seen, seen
 os.waitpid(pid, 0)
 print("ok")

@@ -8,6 +8,6 @@ if [[ -e /etc/apparmor.d/ai-sudo ]]; then
   rm -f /etc/apparmor.d/ai-sudo
 fi
 rm -rf /etc/ai-sudo /var/lib/ai-sudo /var/lib/ai-sudo-push /run/ai-sudo
-rm -f /usr/local/sbin/ai-sudo /etc/systemd/system/ai-sudo.service
+rm -f /usr/local/bin/ai-sudo /usr/local/sbin/ai-sudo /etc/systemd/system/ai-sudo.service
 systemctl daemon-reload
 echo "ok: ai-sudo is gone"

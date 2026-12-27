@@ -1,4 +1,4 @@
-//! `ai-sudo box COMMAND`: runs a command as you, but without what you can do.
+//! `ai-sudo claude`, or `ai-sudo box COMMAND`: runs a command as you, but without what you can do.
 //!
 //! It sees a new, almost empty machine: the system read-only, the folders in the rules, and nothing else of yours.
 //! No other processes or terminals, no sudo, no keys. Linux itself holds the walls (namespaces); no root is needed.

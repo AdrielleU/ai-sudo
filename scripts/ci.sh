@@ -42,6 +42,7 @@ installing() {
   want "say who approves" "$(on /new/install.sh)"
   want "ok: ai-sudo is running" "$(on /new/install.sh ann)"
   want "ok: ai-sudo is running" "$(on /new/install.sh ann)" # the same again is an update
+  want "ai-sudo 0" "$(on runuser -u ann -- env PATH=/usr/local/bin:/usr/bin ai-sudo --version)"
   want "no such user" "$(on id ai-agent)"
   want "crond.service" "$(on runuser -u ann -- ai-sudo commands)"
   want "waiting for a person" "$(on runuser -u ann -- ai-sudo ask restart crond.service)"
@@ -54,6 +55,7 @@ installing() {
   want "ok: ai-sudo is running" "$(on /new/install.sh ann)" # and it is not offered again
   want "ok: ai-sudo is gone" "$(on /new/uninstall.sh)"
   want "No such file" "$(on ls /etc/ai-sudo /usr/local/sbin/ai-sudo)"
+  want "0" "$(on bash -c 'ls /usr/local/bin | grep -c ai-sudo')"
   echo "ok: installed, updated and removed"
 }
 

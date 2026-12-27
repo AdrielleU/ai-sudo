@@ -2,7 +2,7 @@
 askers = ["ann"]         # whose AI may ask
 approvers = ["ann"]      # who approves, each with their own authenticator
 
-# What an AI started with "ai-sudo box" sees of your home folder. Everything else of yours is not there.
+# What an AI started with "ai-sudo claude" sees of your home folder. Everything else of yours is not there.
 [box]
 write = []               # like "~/projects"
 read = []                # like "~/.local", or "~/projects/live" to protect one folder inside "~/projects"

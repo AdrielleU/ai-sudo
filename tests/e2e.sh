@@ -171,6 +171,14 @@ has "asked by ann, waiting" "$(as ann ai-sudo list)"
 # Another container of one's own is no normal terminal either.
 has "not from inside a box" "$(as ann unshare -Ur ai-sudo approve "$id" <<<"$now")"
 has "(asked by ann, ok)" "$(as ann ai-sudo approve "$id" <<<"$now")"; as ann ai-sudo refuse "$((id - 1))" >/dev/null
+# The short way is the same box. A typing mistake starts nothing, and our own words stay ours.
+short() { runuser -u ann -- env HOME=/home/ann ai-sudo "$@" 2>&1 </dev/null | sed '/^note: ssh/d'; }
+got=$(short bash -c 'ls -A ~ | xargs; awk "/NoNewPrivs/ {print \$2}" /proc/self/status; exit 5') && result=0 || result=$?
+has "tool work" "$got"; [[ $result == 5 && "$got" == *1 && "$got" != *.ssh* ]] || { echo "NOT OK: the short way is another box: $result $got"; exit 1; }
+printf '#!/bin/sh\necho WRONG\n' >/usr/local/bin/approve; cp /usr/local/bin/approve /usr/local/bin/list; chmod 755 /usr/local/bin/approve /usr/local/bin/list
+for own in "approve" "approve x" "aprove 1" "--rules x id"; do got=$(short $own || true); has FAILED "$got"; [[ "$got" != *WRONG* ]]; done
+has "asked by" "$(short list)"; rm /usr/local/bin/approve /usr/local/bin/list
+has "as yourself, not as root" "$(ai-sudo id 2>&1 || true)"
 has "as yourself, not as root" "$(ai-sudo box id 2>&1 || true)"
 # Pushing: the project's own git settings and hooks are the AI's, and must not run outside the box.
 git init -q --bare -b main /srv/site.git; chown -R ann /srv/site.git

@@ -23,7 +23,8 @@ const HELP: &str = "\
 ai-sudo: start an AI in a locked box; what it needs beyond that, a person approves with a code from their authenticator app.
 
 You:
-  ai-sudo box COMMAND ...       starts it as you, but without your keys, sudo, and other folders and programs
+  ai-sudo claude                starts it (or any other program) as you, in the box: without your keys, sudo, and
+                                other folders and programs. If its name is also a word below: ai-sudo box NAME
   ai-sudo list                  what is waiting
   ai-sudo approve NUMBER        shows exactly what would happen, asks for your code, and does it
   ai-sudo refuse NUMBER
@@ -276,6 +277,30 @@ fn run(arguments: &[&str]) -> Result<(), String> {
     }
 }
 
+/// Words that this program knows itself. Any other first word is a program to start in the box.
+const OWN: [&str; 12] = [
+    "ask",
+    "approve",
+    "check",
+    "commands",
+    "daemon",
+    "list",
+    "login",
+    "push",
+    "push-look",
+    "push-now",
+    "refuse",
+    "set-up",
+];
+
+fn is_program(word: &str) -> bool {
+    let in_path =
+        |path: std::ffi::OsString| std::env::split_paths(&path).any(|folder| folder.join(word).is_file());
+    !OWN.contains(&word)
+        && !word.starts_with('-')
+        && (word.contains('/') || std::env::var_os("PATH").is_some_and(in_path))
+}
+
 fn boxed(rules: &str, command: &[&str]) -> Result<u8, String> {
     if command.is_empty() {
         return Err("say which command to start: ai-sudo box COMMAND".into());
@@ -314,6 +339,7 @@ fn main() -> ExitCode {
         ["login"] => Some(login()),
         // The reading side of a push: a box as well, without SSH.
         ["box-reader", command @ ..] => Some(without_ssh(command)),
+        [program, ..] if is_program(program) => Some(boxed(daemon::RULES, &arguments)),
         _ => None,
     };
     if let Some(Ok(code)) = boxed {

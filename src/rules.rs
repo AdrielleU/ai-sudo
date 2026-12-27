@@ -20,7 +20,7 @@ pub struct Rules {
     /// Machines that the box may reach with SSH.
     #[serde(default, rename = "ssh")]
     pub machines: Vec<Machine>,
-    /// What a command started with `ai-sudo box` gets to see.
+    /// What a command started with `ai-sudo` gets to see.
     #[serde(default, rename = "box")]
     pub walls: Walls,
 }

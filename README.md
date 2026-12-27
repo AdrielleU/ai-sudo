@@ -9,7 +9,7 @@ authenticator app. For Linux, one small program, written in Rust.
 An AI that you start in a terminal runs as you. Its own permission questions are part of the same program, so they help
 against mistakes, but they are not a wall. With ai-sudo, Linux holds the wall.
 
-| The AI wants to | Without: `claude` | With: `ai-sudo box claude` |
+| The AI wants to | Without: `claude` | With: `ai-sudo claude` |
 |---|---|---|
 | Work in the projects you list | Yes | Yes |
 | Use the internet | Yes | Yes |
@@ -59,7 +59,7 @@ What you give up: Docker and Podman do not work in the box, nor SSH to machines 
 then run outside the box, and anything in the folders you list. More: [what it does not protect](security/THREAT-MODEL.md).
 
 ## How it works
-1. `ai-sudo box claude` starts the AI (any command) as you, in a box. It sees the system read-only and the folders you
+1. `ai-sudo claude` starts the AI (or any other program) as you, in a box. It sees the system read-only and the folders you
    list, and nothing else of yours: no keys, no sudo, no other programs or terminals.
 2. In the box it runs `ai-sudo ask restart web.service`. Nothing happens yet.
 3. Outside the box, in another terminal or tmux window, you run `ai-sudo approve 1`. It shows the exact command and asks

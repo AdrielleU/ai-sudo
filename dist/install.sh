@@ -16,6 +16,7 @@ here=$(dirname "$(readlink -f "$0")")
 install -d -m 755 /etc/ai-sudo
 install -d -m 700 /etc/ai-sudo/approvers
 install -m 755 "$here/ai-sudo" /usr/local/sbin/ai-sudo
+ln -sfn /usr/local/sbin/ai-sudo /usr/local/bin/ai-sudo # some systems look only there for ordinary users
 install -m 644 "$here/ai-sudo.service" /etc/systemd/system/ai-sudo.service
 if [[ ! -e /etc/ai-sudo/rules.toml ]]; then
   if [[ -e "$here/rules.toml" ]]; then
@@ -48,7 +49,7 @@ if [[ -t 0 && -t 1 ]]; then
   read -r -p "Connect it now? [Y/n] " answer
   if [[ "${answer,,}" != n* ]]; then
     /usr/local/sbin/ai-sudo set-up "$person" || fail "not connected yet. Try again with: $later"
-    echo "Now start an AI with: ai-sudo box COMMAND"
+    echo "Now start an AI with: ai-sudo claude"
     exit 0
   fi
 fi
