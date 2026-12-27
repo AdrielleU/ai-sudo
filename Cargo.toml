@@ -8,7 +8,7 @@ description = "Start an AI in a locked box; what it needs beyond that, a person 
 [dependencies]
 hmac = "0.12"
 libc = "0.2"
-nix = { version = "0.30", features = ["fs", "mount", "process", "sched", "signal", "socket", "user"] }
+nix = { version = "0.32", features = ["fs", "mount", "process", "sched", "signal", "socket", "user"] }
 serde = { version = "1", features = ["derive"] }
 qrcodegen = "1.8"
 seccompiler = "0.5"
