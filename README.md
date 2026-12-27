@@ -21,7 +21,7 @@ sudo ./ai-sudo/install.sh "$USER"
 sudo /usr/local/sbin/ai-sudo set-up "$USER"
 ```
 
-The last one adds your authenticator app: do it while no AI runs outside the box. Each release has checksums
+The last one connects your authenticator app (see below): do it while no AI runs outside the box. Each release has checksums
 (`SHA256SUMS`). The same first two lines update it and keep your rules; `sudo ./ai-sudo/uninstall.sh` removes everything.
 
 ## Rules
@@ -56,8 +56,16 @@ and pushes exactly those, with your own login. Never by force, and a tag is neve
 The project's git settings and hooks could start any program, so nothing outside the box runs git in it: the commits are
 copied to a clean repository in `/var/lib/ai-sudo-push` first.
 
-## Authenticator
-- New key: `sudo /usr/local/sbin/ai-sudo set-up NAME --new`. The old one stops working at once.
+## Authenticator app
+`sudo /usr/local/sbin/ai-sudo set-up NAME` shows a **QR code** and a **secret key**. Scan the QR code with an authenticator
+app, or type the secret key into it. Then enter the 6 digits that the app shows, and it is connected.
+
+- Any app for standard codes works: Google Authenticator, Microsoft Authenticator, Aegis, 2FAS, Bitwarden and others.
+- There is no SMS and nothing is sent to you: the app and this machine work out the same code from the key and the time.
+  So their clocks must be right.
+- Keep the app on another device than the one the AI runs on.
+- No QR code? Make the window larger (90 columns, 30 lines).
+- New QR code and key: `sudo /usr/local/sbin/ai-sudo set-up NAME --new`. The old one stops working at once.
 - A code counts once, for about a minute. 5 wrong ones stop that person's approvals for 15 minutes.
 
 ## Not in the box

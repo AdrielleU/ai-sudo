@@ -34,4 +34,4 @@ systemctl restart ai-sudo
 sleep 1
 systemctl is-active -q ai-sudo || fail "it did not start. See: journalctl -u ai-sudo"
 echo "ok: ai-sudo is running"
-[[ -e "/etc/ai-sudo/approvers/$person" ]] || echo "Next, your authenticator: ai-sudo set-up $person"
+[[ -e "/etc/ai-sudo/approvers/$person" ]] || echo "Next, connect your authenticator app: sudo /usr/local/sbin/ai-sudo set-up $person"

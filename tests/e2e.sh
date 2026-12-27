@@ -60,6 +60,29 @@ coproc SET { ai-sudo set-up ann 2>&1; }
 pid=$SET_PID # bash forgets it when the process ends
 key=""; while [[ -z "$key" ]]; do read -r -u "${SET[0]}" text; [[ "$text" =~ ^[A-Z2-7]{32}$ ]] && key=$text; done
 code "$key" >&"${SET[1]}"; wait "$pid" || { echo "set-up failed"; exit 1; }
+# In a terminal there is a QR code too, on a screen of its own that is cleared afterwards.
+screen() { python3 - "$@" <<'P'
+import fcntl, os, pty, struct, sys, termios
+pid, fd = pty.fork()
+if pid == 0:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", int(sys.argv[1]), int(sys.argv[2]), 0, 0))
+    os.execvp("ai-sudo", ["ai-sudo", "set-up", "ann", "--new"])
+seen = b""
+while b"shows now: " not in seen: seen += os.read(fd, 4096)
+os.write(fd, b"000\n")
+try:
+    while True:
+        part = os.read(fd, 4096)
+        if not part: break
+        seen += part
+except OSError: pass
+sys.stdout.buffer.write(seen)
+P
+}
+got=$(screen 40 120); has "Scan this QR code" "$got"; has "▀" "$got"; has $'\e[?1049h' "$got"
+after=${got##*$'\e[?1049l'}; has "does not match" "$after"; [[ ! "$after" =~ [A-Z2-7]{32} ]]
+[[ -z "${SHOW:-}" ]] || printf '%s' "$got" >"$SHOW"
+got=$(screen 24 80); has "make this window larger" "$got"; [[ "$got" != *▀* && "$got" =~ [A-Z2-7]{32} ]]
 has "ann has one" "$(ai-sudo set-up ann 2>&1 || true)"; has "600 root" "$(stat -c '%a %U' /etc/ai-sudo/approvers/ann)"
 has "only root" "$(as bot ai-sudo set-up ann --new)"
 start

@@ -1,6 +1,6 @@
 [package]
 name = "ai-sudo"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 description = "Start an AI in a locked box; what it needs beyond that, a person approves with a code"
@@ -10,6 +10,7 @@ hmac = "0.12"
 libc = "0.2"
 nix = { version = "0.30", features = ["fs", "mount", "process", "sched", "signal", "socket", "user"] }
 serde = { version = "1", features = ["derive"] }
+qrcodegen = "1.8"
 seccompiler = "0.5"
 serde_json = "1"
 sha1 = "0.10"

@@ -1,4 +1,4 @@
-//! ai-sudo: start an AI in a locked box; what it needs beyond that, a person approves with a code from their phone.
+//! ai-sudo: start an AI in a locked box; what it needs beyond that, a person approves with a code from their authenticator app.
 
 mod daemon;
 mod files;
@@ -12,13 +12,14 @@ use std::fs;
 use std::io::{IsTerminal, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 
 use daemon::{Answer, Is, Message, Request};
+use qrcodegen::{QrCode, QrCodeEcc};
 use zeroize::Zeroizing;
 
 const HELP: &str = "\
-ai-sudo: start an AI in a locked box; what it needs beyond that, a person approves with a code from their phone.
+ai-sudo: start an AI in a locked box; what it needs beyond that, a person approves with a code from their authenticator app.
 
 You:
   ai-sudo box COMMAND ...       starts it as you, but without your keys, sudo, and other folders and programs
@@ -32,10 +33,12 @@ The AI, in the box:
   ai-sudo list                  what was asked, and how it went
 Root:
   ai-sudo check                 is /etc/ai-sudo/rules.toml good?
-  ai-sudo set-up NAME [--new]   the authenticator of an approver; --new replaces it, and the old one stops at once
+  ai-sudo set-up NAME [--new]   shows a QR code and a secret key for the authenticator app of an approver;
+                                --new makes new ones, and the old ones stop at once
   ai-sudo daemon                started by systemd
 
-Type a code only into 'ai-sudo approve', in a normal terminal. Never give it to the AI.";
+The code is the 6 digits that an authenticator app shows (any app; nothing is sent to you). Type it only into
+'ai-sudo approve', in a normal terminal. Never give it to the AI.";
 
 fn call(door: &str, message: &Message) -> Result<Answer, String> {
     let mut stream = UnixStream::connect(door).map_err(|e| {
@@ -141,6 +144,39 @@ impl Drop for OwnScreen {
     }
 }
 
+/// The QR code that authenticator apps scan, drawn with half blocks. None when the window is too small for it.
+fn qr(name: &str, key: &str) -> Result<Option<Zeroizing<String>>, String> {
+    let host = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+    let host: String = host.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(20).collect();
+    let words = Zeroizing::new(format!("otpauth://totp/ai-sudo:{name}@{host}?secret={key}&issuer=ai-sudo"));
+    let code = QrCode::encode_text(&words, QrCodeEcc::Low).map_err(|e| e.to_string())?;
+    let edge = 2;
+    let (first, last) = (-edge, code.size() + edge);
+
+    let size =
+        Command::new("stty").arg("size").stdin(Stdio::inherit()).output().map_err(|e| e.to_string())?;
+    let size = String::from_utf8_lossy(&size.stdout).into_owned();
+    let mut size = size.split_whitespace().filter_map(|n| n.parse::<i32>().ok());
+    let (rows, columns) = (size.next().unwrap_or(0), size.next().unwrap_or(0));
+    if rows < (last - first + 1) / 2 + 7 || columns < (last - first).max(90) {
+        return Ok(None);
+    }
+    let mut picture = Zeroizing::new(String::with_capacity(16_384));
+    for y in (first..last).step_by(2) {
+        picture.push_str("\x1b[38;5;16;48;5;231m"); // black on white, whatever the colours of the terminal
+        for x in first..last {
+            picture.push(match (code.get_module(x, y), code.get_module(x, y + 1)) {
+                (true, true) => '█',
+                (true, false) => '▀',
+                (false, true) => '▄',
+                (false, false) => ' ',
+            });
+        }
+        picture.push_str("\x1b[0m\n");
+    }
+    Ok(Some(picture))
+}
+
 fn set_up(name: &str, new: bool) -> Result<(), String> {
     if !nix::unistd::geteuid().is_root() {
         return Err("only root can do this".into());
@@ -159,11 +195,18 @@ fn set_up(name: &str, new: bool) -> Result<(), String> {
     random.read_exact(&mut secret[..]).map_err(|e| e.to_string())?;
     let text = totp::to_base32(&secret[..]);
     let screen = OwnScreen::open();
-    println!(
-        "Add this key by hand in the authenticator app of {name} (time based):\n\n  {}\n",
-        text.as_str()
-    );
-    println!("It is shown once. No AI should run outside the box now: it could read your screen.");
+    let picture = if screen.0 { qr(name, &text)? } else { None };
+    if let Some(picture) = &picture {
+        print!("{}", picture.as_str());
+        println!("Scan this QR code with your authenticator app, or type this secret key into it:");
+    } else {
+        println!("Type this secret key into your authenticator app (time based, 6 digits):");
+        if screen.0 {
+            println!("For a QR code instead: stop with Ctrl-C, make this window larger, and start again.");
+        }
+    }
+    println!("\n{}\n", text.as_str());
+    println!("Any authenticator app will do. It is shown once; an AI outside the box could read it now.");
     let code = prompt("Code that the app shows now: ")?;
     if !daemon::use_code(&secret[..], name, &code)? {
         return Err("that code does not match. Nothing was changed".into());
