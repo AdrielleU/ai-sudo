@@ -1,0 +1,17 @@
+[Unit]
+Description=Root commands an AI may ask for, each approved by a person with a code
+
+[Service]
+ExecStart=/usr/local/sbin/ai-sudo daemon
+RuntimeDirectory=ai-sudo
+RuntimeDirectoryMode=0755
+# A box that is open keeps its door when this restarts.
+RuntimeDirectoryPreserve=yes
+StateDirectory=ai-sudo
+StateDirectoryMode=0700
+# A command that is running goes on when this restarts.
+KillMode=process
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

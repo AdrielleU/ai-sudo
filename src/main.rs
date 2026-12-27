@@ -1,0 +1,255 @@
+//! ai-sudo: start an AI in a locked box; what it needs beyond that, a person approves with a code from their phone.
+
+mod daemon;
+mod files;
+mod push;
+mod rules;
+mod totp;
+mod users;
+mod walls;
+
+use std::fs;
+use std::io::{IsTerminal, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::process::ExitCode;
+
+use daemon::{Answer, Is, Message, Request};
+use zeroize::Zeroizing;
+
+const HELP: &str = "\
+ai-sudo: start an AI in a locked box; what it needs beyond that, a person approves with a code from their phone.
+
+You:
+  ai-sudo box COMMAND ...       starts it as you, but without your keys, sudo, and other folders and programs
+  ai-sudo list                  what is waiting
+  ai-sudo approve NUMBER        shows exactly what would happen, asks for your code, and does it
+  ai-sudo refuse NUMBER
+The AI, in the box:
+  ai-sudo commands              what can be asked for here
+  ai-sudo ask COMMAND [VALUE]   ask; it runs once you approve it
+  ai-sudo push NAME [WHAT]      in a project's folder: ask to push a branch or a tag
+  ai-sudo list                  what was asked, and how it went
+Root:
+  ai-sudo check                 is /etc/ai-sudo/rules.toml good?
+  ai-sudo set-up NAME [--new]   the authenticator of an approver; --new replaces it, and the old one stops at once
+  ai-sudo daemon                started by systemd
+
+Type a code only into 'ai-sudo approve', in a normal terminal. Never give it to the AI.";
+
+fn call(door: &str, message: &Message) -> Result<Answer, String> {
+    let mut stream = UnixStream::connect(door).map_err(|e| {
+        if door == daemon::APPROVE && std::env::var_os("AI_SUDO_BOX").is_some() {
+            return "this works only outside the box, in a normal terminal".to_owned();
+        }
+        format!("ai-sudo is not running here ({door}: {e})")
+    })?;
+    // Someone who is not allowed gets the answer before the question is read: then that answer counts.
+    let sent = daemon::send(&mut stream, message);
+    match daemon::receive(&mut stream, None).map_err(|why| sent.err().unwrap_or(why))? {
+        Answer::Error(why) => Err(why),
+        answer => Ok(answer),
+    }
+}
+
+fn line(request: &Request) -> String {
+    let is = match &request.is {
+        Is::Waiting => "waiting for a person".to_owned(),
+        Is::Running => "running".to_owned(),
+        Is::Ok => "ok".to_owned(),
+        Is::Failed(why) => format!("FAILED: {why}"),
+        Is::Refused => "refused".to_owned(),
+        Is::Expired => "expired".to_owned(),
+    };
+    format!("{}  {}  (asked by {}, {is})", request.id, request.title, request.by)
+}
+
+fn prompt(question: &str) -> Result<Zeroizing<String>, String> {
+    print!("{question}");
+    std::io::stdout().flush().map_err(|e| e.to_string())?;
+    let mut typed = Zeroizing::new(String::with_capacity(256));
+    std::io::stdin().read_line(&mut typed).map_err(|e| e.to_string())?;
+    Ok(Zeroizing::new(typed.split_whitespace().collect()))
+}
+
+fn number(text: &str) -> Result<u64, String> {
+    text.parse().map_err(|_| format!("{text} is not a number from: ai-sudo list"))
+}
+
+fn requests() -> Result<Vec<Request>, String> {
+    let everything = call(daemon::APPROVE, &Message::List);
+    match everything.or_else(|_| call(daemon::ASK, &Message::List))? {
+        Answer::List(requests) => Ok(requests),
+        _ => Err("a strange answer".into()),
+    }
+}
+
+fn show(answer: Answer) -> Result<(), String> {
+    match answer {
+        Answer::Commands(all) => println!("{}", all.join("\n")),
+        Answer::Asked(request) => {
+            println!("{}\nA person approves it with: ai-sudo approve {}", line(&request), request.id);
+        }
+        Answer::Refused => println!("refused: it will not run"),
+        Answer::Ran { request, output } => {
+            if let Some(output) = output {
+                // A program's output could hold codes that redraw the screen.
+                let plain = output.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t'));
+                print!("{}", plain.collect::<String>());
+            }
+            println!("{}", line(&request));
+            if request.is != Is::Ok {
+                return Err("the command did not end well".into());
+            }
+        }
+        Answer::List(_) | Answer::Error(_) => {}
+    }
+    Ok(())
+}
+
+fn approve(id: u64) -> Result<(), String> {
+    let waiting = |r: &Request| r.id == id && r.is == Is::Waiting;
+    let request = requests()?.into_iter().find(waiting).ok_or("no such request is waiting")?;
+    if request.about.is_empty() {
+        println!("As root, exactly this:\n\n  {}\n\nAsked by {}.", request.title, request.by);
+    } else {
+        println!("{}\n{}\n\nAsked by {}.", request.title, request.about, request.by);
+    }
+    let code = prompt("Code from your authenticator app: ")?;
+    show(call(daemon::APPROVE, &Message::Approve { id, shown: request.run, code: code.to_string() })?)
+}
+
+/// A screen of its own for the key, like an editor has: afterwards it is not in what you can scroll back to.
+struct OwnScreen(bool);
+
+impl OwnScreen {
+    fn open() -> Self {
+        let terminal = std::io::stdout().is_terminal();
+        if terminal {
+            print!("\x1b[?1049h\x1b[H\x1b[2J");
+        }
+        Self(terminal)
+    }
+}
+
+impl Drop for OwnScreen {
+    fn drop(&mut self) {
+        if self.0 {
+            print!("\x1b[H\x1b[2J\x1b[?1049l");
+            let _ = std::io::stdout().flush();
+        }
+    }
+}
+
+fn set_up(name: &str, new: bool) -> Result<(), String> {
+    if !nix::unistd::geteuid().is_root() {
+        return Err("only root can do this".into());
+    }
+    let rules = rules::read(Path::new(daemon::RULES))?;
+    if !rules.approvers.iter().any(|a| a == name) {
+        return Err(format!("{name} is not on the approvers list in {}", daemon::RULES));
+    }
+    let path = Path::new(daemon::APPROVERS).join(name);
+    if path.exists() && !new {
+        return Err(format!("{name} has one. To replace it: ai-sudo set-up {name} --new"));
+    }
+    files::only_root_changes(Path::new(daemon::APPROVERS))?;
+    let mut secret = Zeroizing::new([0; 20]);
+    let mut random = fs::File::open("/dev/urandom").map_err(|e| e.to_string())?;
+    random.read_exact(&mut secret[..]).map_err(|e| e.to_string())?;
+    let text = totp::to_base32(&secret[..]);
+    let screen = OwnScreen::open();
+    println!(
+        "Add this key by hand in the authenticator app of {name} (time based):\n\n  {}\n",
+        text.as_str()
+    );
+    println!("It is shown once. No AI should run outside the box now: it could read your screen.");
+    let code = prompt("Code that the app shows now: ")?;
+    if !daemon::use_code(&secret[..], name, &code)? {
+        return Err("that code does not match. Nothing was changed".into());
+    }
+    files::replace(&path, &text)?;
+    drop(screen);
+    println!("ok: {name} approves with this app from now on");
+    Ok(())
+}
+
+fn me() -> Result<String, String> {
+    users::with_uid(nix::unistd::getuid().as_raw()).map(|person| person.name)
+}
+
+fn run(arguments: &[&str]) -> Result<(), String> {
+    match arguments {
+        ["commands"] => show(call(daemon::ASK, &Message::Commands)?),
+        ["ask", command, values @ ..] => {
+            let values = values.iter().map(|v| (*v).to_owned()).collect();
+            show(call(daemon::ASK, &Message::Ask { command: (*command).to_owned(), values })?)
+        }
+        ["push", name, what @ ..] if what.len() < 2 => {
+            let project = std::env::current_dir().map_err(|e| e.to_string())?.display().to_string();
+            let what = what.first().map(|w| (*w).to_owned());
+            show(call(daemon::ASK, &Message::Push { name: (*name).to_owned(), what, project })?)
+        }
+        ["push-look", name, what, project] => {
+            let look = push::look(&me()?, &rules::push(name, what)?, what, project)?;
+            println!("{}", serde_json::to_string(&look).map_err(|e| e.to_string())?);
+            Ok(())
+        }
+        ["push-now", name, what, commit] => push::now(&me()?, &rules::push(name, what)?, what, commit),
+        ["list"] => {
+            let all = requests()?;
+            all.iter().for_each(|request| println!("{}", line(request)));
+            if all.is_empty() {
+                println!("nothing was asked");
+            }
+            Ok(())
+        }
+        ["approve", id] => approve(number(id)?),
+        ["refuse", id] => show(call(daemon::APPROVE, &Message::Refuse { id: number(id)? })?),
+        ["check"] => {
+            let rules = rules::read(Path::new(daemon::RULES))?;
+            println!("ok: {} commands", rules.commands.len());
+            Ok(())
+        }
+        ["set-up", name] => set_up(name, false),
+        ["set-up", name, "--new"] => set_up(name, true),
+        ["--version"] => {
+            println!("ai-sudo {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        ["daemon"] => daemon::serve(),
+        _ => Err(HELP.to_owned()),
+    }
+}
+
+fn boxed(rules: &str, command: &[&str]) -> Result<u8, String> {
+    if command.is_empty() {
+        return Err("say which command to start: ai-sudo box COMMAND".into());
+    }
+    walls::enter(&rules::walls(Path::new(rules))?, command)
+}
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    if matches!(arguments[..], [] | ["help" | "--help" | "-h"]) {
+        println!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
+    let boxed = match &arguments[..] {
+        ["box", "--rules", file, command @ ..] => Some(boxed(file, command)),
+        ["box", command @ ..] => Some(boxed(daemon::RULES, command)),
+        ["box-inside", plan] => Some(walls::inside(plan)),
+        _ => None,
+    };
+    if let Some(Ok(code)) = boxed {
+        return ExitCode::from(code);
+    }
+    match boxed.map_or_else(|| run(&arguments), |result| result.map(drop)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("FAILED: {}", why.trim());
+            ExitCode::FAILURE
+        }
+    }
+}

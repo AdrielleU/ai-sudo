@@ -1,0 +1,29 @@
+# /etc/ai-sudo/rules.toml. After a change: ai-sudo check && systemctl restart ai-sudo
+askers = ["ann"]         # whose AI may ask
+approvers = ["ann"]      # who approves, each with their own authenticator
+
+# What an AI started with "ai-sudo box" sees of your home folder. Everything else of yours is not there.
+[box]
+write = []               # like "~/projects"
+read = []                # like "~/.local", or "~/projects/live" to protect one folder inside "~/projects"
+keep_env = []
+
+# Needs a person's code.
+[[command]]
+name = "restart"
+run = ["/usr/bin/systemctl", "restart", "{service}"]
+values.service = ["crond.service"]
+
+# Only looks, so no code.
+[[command]]
+name = "failed"
+run = ["/usr/bin/systemctl", "--failed", "--no-pager"]
+code = false
+show_output = true
+
+# Projects that may be pushed, always with a person's code. In the project's folder: ai-sudo push site
+# [[push]]
+# name = "site"
+# url = "https://github.com/ann/site.git"
+# branches = ["main"]
+# tags = false           # true: new tags too, for releases
