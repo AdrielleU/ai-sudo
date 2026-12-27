@@ -21,6 +21,17 @@ run = ["/usr/bin/systemctl", "--failed", "--no-pager"]
 code = false
 show_output = true
 
+# Machines that the box may reach with SSH, without seeing the key: ssh web
+# Connect to it once yourself first. Better a key of its own for this, with few rights there.
+# [[ssh]]
+# name = "web"
+# host = "10.0.0.5"
+# user = "ann"          # never root
+# key = "~/.ssh/web"
+# minutes = 60          # after a code, new connections are possible for this long
+# port = 22
+# code = true           # false: no person needed
+
 # Projects that may be pushed, always with a person's code. In the project's folder: ai-sudo push site
 # [[push]]
 # name = "site"

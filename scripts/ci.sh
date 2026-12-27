@@ -18,11 +18,12 @@ cp target/release/ai-sudo dist/* target/ai-sudo/
 # The same program on different systems, an old one too, all at the same time. "privileged" is only as much as this
 # user has: the box needs to make namespaces in there. The systems with their tools are kept for the next time.
 on_system() {
-  local system=$1 image=localhost/ai-sudo-test:${1/:/-} get
+  local system=$1 image get
   case $system in
-    alma*) get='dnf -q -y install python3 git procps-ng util-linux shadow-utils && dnf clean all' ;;
-    *) get='apt-get -qq update && apt-get -qq install -y python3 git procps' ;;
+    alma*) get='dnf -q -y install python3 git procps-ng util-linux shadow-utils openssh-server openssh-clients && dnf clean all' ;;
+    *) get='apt-get -qq update && apt-get -qq install -y python3 git procps openssh-server' ;;
   esac
+  image=localhost/ai-sudo-test:${1/:/-}-$(cksum <<<"$get" | cut -d' ' -f1) # other tools, another image
   podman image exists "$image" ||
     printf 'FROM docker.io/library/%s\nRUN %s\n' "$system" "$get" | podman build -q -t "$image" - >/dev/null
   podman run --rm --privileged -v "$PWD:/src:ro" -w /src "$image" bash tests/e2e.sh target/ai-sudo/ai-sudo

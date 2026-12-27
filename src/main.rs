@@ -4,6 +4,7 @@ mod daemon;
 mod files;
 mod push;
 mod rules;
+mod ssh;
 mod totp;
 mod users;
 mod walls;
@@ -30,12 +31,15 @@ The AI, in the box:
   ai-sudo commands              what can be asked for here
   ai-sudo ask COMMAND [VALUE]   ask; it runs once you approve it
   ai-sudo push NAME [WHAT]      in a project's folder: ask to push a branch or a tag
+  ssh NAME                      a listed machine; the first time it waits up to 2 minutes for your approval
   ai-sudo list                  what was asked, and how it went
 Root:
   ai-sudo check                 is /etc/ai-sudo/rules.toml good?
   ai-sudo set-up NAME [--new]   shows a QR code and a secret key for the authenticator app of an approver;
                                 --new makes new ones, and the old ones stop at once
   ai-sudo daemon                started by systemd
+On a server:
+  ai-sudo login                 for authorized_keys: whoever comes in with that key is in a box there
 
 The code is the 6 digits that an authenticator app shows (any app; nothing is sent to you). Type it only into
 'ai-sudo approve', in a normal terminal. Never give it to the AI.";
@@ -105,7 +109,7 @@ fn show(answer: Answer) -> Result<(), String> {
                 return Err("the command did not end well".into());
             }
         }
-        Answer::List(_) | Answer::Error(_) => {}
+        Answer::Open | Answer::List(_) | Answer::Error(_) => {}
     }
     Ok(())
 }
@@ -276,7 +280,21 @@ fn boxed(rules: &str, command: &[&str]) -> Result<u8, String> {
     if command.is_empty() {
         return Err("say which command to start: ai-sudo box COMMAND".into());
     }
-    walls::enter(&rules::walls(Path::new(rules))?, command)
+    let (walls, machines) = rules::walls(Path::new(rules))?;
+    walls::enter(&walls, &machines, command)
+}
+
+fn without_ssh(command: &[&str]) -> Result<u8, String> {
+    let (walls, _) = rules::walls(Path::new(daemon::RULES))?;
+    walls::enter(&walls, &[], command)
+}
+
+/// For a key in authorized_keys on a server: whoever comes in with it is in a box there. No SSH on to others.
+fn login() -> Result<u8, String> {
+    match std::env::var("SSH_ORIGINAL_COMMAND") {
+        Ok(command) => without_ssh(&["/bin/bash", "-c", &command]),
+        Err(_) => without_ssh(&["/bin/bash"]),
+    }
 }
 
 fn main() -> ExitCode {
@@ -286,10 +304,16 @@ fn main() -> ExitCode {
         println!("{HELP}");
         return ExitCode::SUCCESS;
     }
+    if let Some(answer) = ssh::confirm(&arguments) {
+        return if answer.is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
     let boxed = match &arguments[..] {
         ["box", "--rules", file, command @ ..] => Some(boxed(file, command)),
         ["box", command @ ..] => Some(boxed(daemon::RULES, command)),
         ["box-inside", plan] => Some(walls::inside(plan)),
+        ["login"] => Some(login()),
+        // The reading side of a push: a box as well, without SSH.
+        ["box-reader", command @ ..] => Some(without_ssh(command)),
         _ => None,
     };
     if let Some(Ok(code)) = boxed {

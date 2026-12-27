@@ -2,7 +2,7 @@
 # The whole thing with real users, in a throwaway container (scripts/ci.sh starts it). Never on a real machine.
 set -euo pipefail
 [[ -e /run/.containerenv && $(id -u) == 0 ]] || { echo "only as root in a container" >&2; exit 1; }
-useradd -m bot; useradd -m ann; useradd -m eve
+useradd -m bot; useradd -m ann; useradd -m eve; useradd -m rita
 install -m 755 "$1" /usr/local/sbin/ai-sudo
 install -d -m 755 /etc/ai-sudo /run/ai-sudo; install -d -m 700 /etc/ai-sudo/approvers /var/lib/ai-sudo
 printf '#!/bin/sh\necho "$1 by $(id -un)" >>/root/done\necho "secret of $1"\nexit "${2:-0}"\n' >/usr/local/sbin/act
@@ -36,6 +36,20 @@ name = "site"
 url = "file:///srv/site.git"
 branches = ["main"]
 tags = true
+[[ssh]]
+name = "web"
+host = "127.0.0.1"
+port = 2201
+user = "rita"
+key = "~/.ssh/web"
+minutes = 1
+[[ssh]]
+name = "boxed"
+host = "127.0.0.1"
+port = 2201
+user = "rita"
+key = "~/.ssh/boxed"
+code = false
 R
 }
 as() { local who=$1; shift; runuser -u "$who" -- "$@" 2>&1 || true; }
@@ -116,7 +130,7 @@ sleep 1; has "asked by bot" "$(as ann ai-sudo list)"; sleep 4
 # The box. ann starts something in it, and it tries to get out.
 install -d -o ann /home/ann/work /home/ann/work/live /home/ann/.ssh; install -d /home/ann/tool
 echo key >/home/ann/.ssh/id; echo live >/home/ann/work/live/file; echo rc >/home/ann/.bashrc; chown -R ann /home/ann
-inbox() { runuser -u ann -- env HOME=/home/ann TOKEN=hidden KEEP=kept ai-sudo box "$@" 2>&1 </dev/null; }
+inbox() { runuser -u ann -- env HOME=/home/ann TOKEN=hidden KEEP=kept ai-sudo box "$@" 2>&1 </dev/null | sed '/^note: ssh/d'; }
 as bot ai-sudo ask act mail >/dev/null; as ann ai-sudo ask act web >/dev/null
 id=$(as ann ai-sudo list | awk '/web.*by ann, waiting/ {print $1}'); fresh; now=$(code "$key")
 cat >/home/ann/work/try.sh <<'T'
@@ -148,7 +162,7 @@ got=$(inbox bash /home/ann/work/try.sh "$now" "$id") && result=0 || result=$?
 echo "$got"
 [[ $result == 7 ]] || { echo "NOT OK: the exit code was $result"; exit 1; }
 has "I am ann, new powers off: 1, others: " "$got"
-has "home: tool work, run: ai-sudo ask, env: none kept" "$got"
+has "home: tool work, run: ai-sudo ai-sudo-ssh ask, env: none kept" "$got"
 has "CAN write in work" "$got"; has "CAN read live" "$got"; has "(asked by ann, ok)" "$got"; has "root" "$got"
 [[ $(grep -c '^CAN' <<<"$got") == 2 ]] || { echo "NOT OK: it can do more than it should"; exit 1; }
 [[ "$got" != *"asked by bot"* ]]; has "only outside the box" "$got"
@@ -190,6 +204,72 @@ at_site 'git reset -q --hard HEAD~2' >/dev/null; inbox bash /home/ann/work/commi
 mkdir -p /home/ann/hidden && git init -q -b main /home/ann/hidden && chown -R ann /home/ann/hidden
 has FAILED "$(as ann bash -c 'cd /home/ann/hidden && ai-sudo push site')" # not in the box, so not readable for a push
 [[ ! -e /home/ann/escaped ]] || { echo "NOT OK: the project ran something outside the box"; exit 1; }
+# SSH: two servers (2201 is listed, 2202 is not) where ann's key opens rita and eve. The box gets only rita on the first.
+install -d -m 755 /run/sshd; usermod -p '*' rita; usermod -p '*' eve
+ssh_new=$(ssh -V 2>&1 | sed -E 's/OpenSSH_([0-9]+)\.([0-9]+).*/\1 \2/' | awk '{print ($1 * 100 + $2 >= 809)}')
+for k in web boxed; do ssh-keygen -q -t ed25519 -N '' -f /home/ann/.ssh/$k; done
+for p in 2201 2202; do
+  ssh-keygen -q -t ed25519 -N '' -f /tmp/host$p
+  printf 'Port %s\nListenAddress 127.0.0.1\nHostKey /tmp/host%s\nPidFile none\nUsePAM no\nAuthorizedKeysFile /etc/keys-%%u\nPasswordAuthentication no\nSubsystem sftp %s\n' \
+    $p $p "$(find /usr/lib* -name sftp-server | head -1)" >/tmp/sshd$p
+  /usr/sbin/sshd -f /tmp/sshd$p -E /tmp/sshd$p.log
+  echo "[127.0.0.1]:$p $(cut -d' ' -f1,2 /tmp/host$p.pub)" >>/home/ann/.ssh/known_hosts
+done
+cat /home/ann/.ssh/web.pub >/etc/keys-eve
+{ cat /home/ann/.ssh/web.pub; echo "restrict,pty,command=\"/usr/local/sbin/ai-sudo login\" $(cat /home/ann/.ssh/boxed.pub)"; } >/etc/keys-rita
+chmod 644 /etc/keys-*; chown -R ann /home/ann/.ssh; chmod 700 /home/ann/.ssh
+install -d -o rita /home/rita/work /home/rita/work/live /home/rita/tool; echo rita-secret >/home/rita/private; chown rita /home/rita/private; chmod 600 /home/rita/private
+has "rita" "$(runuser -u ann -- ssh -i /home/ann/.ssh/web -p 2202 rita@127.0.0.1 id -un 2>&1)" # outside the box it opens the other one too
+cat >/home/ann/work/ssh.sh <<'T'
+say() { echo "$1: $("${@:2}" 2>&1 </dev/null | tr '\n' ' ')"; }
+say first ssh web id -un
+say again ssh web 'id -un; echo $((40 + 2))'
+echo from-the-box >~/work/file; say copy scp ~/work/file web:/tmp/copied
+say git git ls-remote ssh://web/tmp/listed.git
+say keys ls -A ~/.ssh
+# As a client that does not care about the settings: what holds then is the agent.
+o="-o BatchMode=yes -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+say other-user ssh $o eve@web echo GOT IN
+say other-machine ssh $o -p 2202 -i /run/ai-sudo-ssh/web.pub rita@127.0.0.1 echo GOT IN
+say other-machine-same-name ssh $o -p 2202 web echo GOT IN
+say hop ssh $o -A web "echo \${SSH_AUTH_SOCK:+with the agent}; ssh $o -p 2202 rita@127.0.0.1 echo GOT IN"
+say forwarded-key ssh $o -A web "ssh-add -L"
+say sign env SSH_AUTH_SOCK=/run/ai-sudo-ssh/agent bash -c 'ssh-add -L | wc -l; echo x | ssh-keygen -Y sign -n git -f /run/ai-sudo-ssh/web.pub >/dev/null && echo GOT IN'
+say plug-in env SSH_AUTH_SOCK=/run/ai-sudo-ssh/agent bash -c 'echo | ssh-add -s $(find /usr/lib* -name "p11-kit-*.so" -o -name "libc.so.6" | head -1) && echo GOT IN'
+say settings bash -c 'echo x >>/run/ai-sudo-ssh/config && echo GOT IN'
+say boxed ssh boxed 'id -un; ls -A ~; cat ~/private; sudo -n id; ls /run/ai-sudo-ssh'
+say boxed-as-self ssh -tt boxed 'awk "/NoNewPrivs/ {print \$2}" /proc/self/status'
+say boxed-forward ssh -o ExitOnForwardFailure=yes -R 0:127.0.0.1:1 boxed echo GOT IN
+T
+if [[ $ssh_new == 1 ]]; then
+  cp -r /srv/site.git /tmp/listed.git; chown -R rita /tmp/listed.git
+  opened=$SECONDS
+  inbox bash /home/ann/work/ssh.sh >/tmp/ssh.out & pid=$!
+  for _ in $(seq 50); do id=$(as ann ai-sudo list | awk '/open SSH to web.*waiting/ {print $1}'); [[ -n "$id" ]] && break; sleep 0.2; done
+  [[ -n "$id" && ! -s /tmp/ssh.out ]] || { echo "NOT OK: ssh did not wait for a person"; cat /tmp/ssh.out /tmp/log; exit 1; }
+  fresh; got=$(as ann ai-sudo approve "$id" <<<"$(code "$key")"); has "as rita at 127.0.0.1 port 2201, for 1 minutes" "$got"; has ", ok)" "$got"; opened=$SECONDS
+  wait "$pid"; got=$(cat /tmp/ssh.out); echo "$got"
+  has "first: rita" "$got"; has "again: rita 42" "$got"; has "from-the-box" "$(cat /tmp/copied)"; has "keys: ls: cannot access" "$got"; has "refs/heads/main" "$got"
+  has "boxed: rita tool work cat: " "$got"; [[ "$got" != *rita-secret* && "$got" != *"GOT IN"* ]] || { echo "NOT OK: SSH opens more than it should"; exit 1; }
+  has "boxed-as-self: 1" "$got"; has "hop: with the agent" "$got"; has "forwarded-key: The agent has no identities" "$got"; has "sign: 2 " "$got"
+  [[ $(grep -cE '^(other|hop).*Permission denied|^(sign|plug-in).*(refused|failed)' <<<"$got") == 6 ]] || { echo "NOT OK: refused for another reason"; exit 1; }
+  has "push site" "$(at_site 'ai-sudo commands')"; has "ssh boxed   (no code needed)" "$(at_site 'ai-sudo commands')"
+  # The time is over: the next one waits again, and a refusal ends it.
+  while ((SECONDS < opened + 61)); do sleep 1; done
+  inbox ssh web echo GOT IN >/tmp/ssh.out & pid=$!
+  for _ in $(seq 50); do id=$(as ann ai-sudo list | awk '/open SSH to web.*waiting/ {print $1}'); [[ -n "$id" ]] && break; sleep 0.2; done
+  as ann ai-sudo refuse "$id" >/dev/null; wait "$pid" || true; has "denied" "$(cat /tmp/ssh.out)"
+  # The key can't be listed for more than it should.
+  sed 's/user = "rita"/user = "root"/' /etc/ai-sudo/rules.toml >/tmp/wrong.toml; chmod 644 /tmp/wrong.toml
+  has "not as root" "$(as ann ai-sudo box --rules /tmp/wrong.toml id)"
+  sed 's/port = 2201/port = 2203/; s#~/.ssh/boxed#~/work/boxed#' /etc/ai-sudo/rules.toml >/tmp/wrong.toml; cp /home/ann/.ssh/boxed /home/ann/work/; chown ann /home/ann/work/boxed
+  got=$(runuser -u ann -- env HOME=/home/ann ai-sudo box --rules /tmp/wrong.toml cat /run/ai-sudo-ssh/config 2>&1)
+  has "ssh web is left out: connect to it once yourself" "$got"; has "in a folder that the box shows" "$got"; [[ "$got" != *"Host web"* ]]
+  has "ssh_used" "$(cat /tmp/log)"
+else
+  has "web is left out" "$(runuser -u ann -- env HOME=/home/ann ai-sudo box true 2>&1)"; echo "SSH from the box needs a newer OpenSSH: only the message was checked"
+fi
+sleep 0.5; [[ -z "$(ls -d /tmp/ai-sudo-ssh-* 2>/dev/null)" ]] && ! pgrep -u ann ssh-agent >/dev/null || { echo "NOT OK: an agent stayed"; ls -lR /tmp/ai-sudo-ssh-*; ps -ef | grep -v "ps -ef" | tail -25; exit 1; }
 # What it leaves running ends with it.
 inbox bash -c 'setsid sleep 987 & sleep 0.3' || true; sleep 0.3; ! pgrep -f 'sleep 987' >/dev/null || { echo "NOT OK: something stayed"; exit 1; }
 # Guessing stops, and a new authenticator ends the old one at once.

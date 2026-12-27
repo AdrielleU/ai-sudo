@@ -23,7 +23,8 @@ use seccompiler::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::daemon;
+use crate::rules::Machine;
+use crate::{daemon, ssh};
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields, default)]
@@ -44,6 +45,8 @@ struct Plan {
     folder: PathBuf,
     /// Where it really is, where the command sees it, and whether it may change it. Outer folders first.
     parts: Vec<(PathBuf, PathBuf, bool)>,
+    /// Made for this box, and always read-only: for SSH.
+    made: Vec<(PathBuf, PathBuf)>,
     command: Vec<String>,
 }
 
@@ -94,6 +97,7 @@ fn plan(walls: &Walls, home: &Path, command: &[&str]) -> Result<Plan, String> {
         home: home.to_owned(),
         folder: std::env::current_dir().map_err(|e| e.to_string())?,
         parts,
+        made: Vec::new(),
         command: command.iter().map(|part| (*part).to_owned()).collect(),
     })
 }
@@ -105,13 +109,19 @@ fn become_user(inside: (u32, u32), outside: (u32, u32)) -> Result<(), String> {
 }
 
 /// Outside: make the namespaces, and start this program again as the first process in them.
-pub fn enter(walls: &Walls, command: &[&str]) -> Result<u8, String> {
+pub fn enter(walls: &Walls, machines: &[Machine], command: &[&str]) -> Result<u8, String> {
     if getuid().is_root() {
         return Err("start the box as yourself, not as root".into());
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
     let home = home.canonicalize().map_err(|e| format!("HOME: {e}"))?;
-    let plan = plan(walls, &home, command)?;
+    let mut plan = plan(walls, &home, command)?;
+    let visible: Vec<PathBuf> = plan.parts.iter().map(|part| part.0.clone()).collect();
+    let keys = ssh::prepare(machines, &home, &visible)?;
+    if let Some(keys) = &keys {
+        plan.made.push((keys.folder.clone(), PathBuf::from(ssh::FOLDER)));
+        plan.made.push((keys.folder.join("config"), PathBuf::from(ssh::SETTINGS)));
+    }
     let words = serde_json::to_string(&plan).map_err(|e| e.to_string())?;
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
     let kept: Vec<(String, String)> = std::env::vars()
@@ -256,6 +266,7 @@ fn furnish(plan: &Plan) -> Result<(), String> {
     }
     let home = new.join(plan.home.strip_prefix("/").unwrap_or(&plan.home));
     fs::create_dir_all(home).map_err(failed("home"))?;
+    plan.made.iter().try_for_each(|(real, seen)| bind(real, seen, false))?;
     plan.parts.iter().try_for_each(|(real, seen, writable)| bind(real, seen, *writable))
 }
 

@@ -18,6 +18,7 @@ against mistakes, but they are not a wall. With ai-sudo, Linux holds the wall.
 | Reach your other programs, terminals and tmux | Yes | No |
 | Use `sudo` | Yes, once it has your password or `sudo` does not ask | No, not even with the password |
 | Run a root command that you listed | Same as above | Only after your 6-digit code, that one command, once |
+| SSH to a server | Yes, to all that your keys open | Only listed ones, after your code; the key stays outside |
 | `git push` | Yes, with your login | Only listed projects, the commits you saw, after your code |
 | Approve its own request | - | No, not even with a right code |
 | Leave a program running after you close it | Yes | No |
@@ -54,7 +55,7 @@ Code from your authenticator app: 492039
 1  /usr/bin/systemctl restart web.service  (asked by ann, ok)
 ```
 
-What you give up: Docker, Podman and SSH do not work in the box. What it can't stop: scripts that the AI wrote and that you
+What you give up: Docker and Podman do not work in the box, nor SSH to machines that are not listed. What it can't stop: scripts that the AI wrote and that you
 then run outside the box, and anything in the folders you list. More: [what it does not protect](security/THREAT-MODEL.md).
 
 ## How it works
@@ -99,6 +100,36 @@ After a change: `sudo /usr/local/sbin/ai-sudo check`, then `sudo systemctl resta
 Only listed commands with listed values exist; there is no shell. Programs and scripts in them must belong to root, and
 only root may be able to change them. `code = false` runs without a person: only for looking.
 
+## SSH to your servers
+List a machine, and connect to it once yourself, so that its identity is known:
+
+```toml
+[[ssh]]
+name = "web"
+host = "10.0.0.5"
+user = "ann"
+key = "~/.ssh/web"
+minutes = 60
+```
+
+In the box `ssh web` then works, and so do `scp` and git to it. The first time it waits up to 2 minutes for you:
+`ai-sudo approve`, with your code. After that, new connections are possible for that many minutes, from all your boxes.
+
+- The key is not in the box: it is in an SSH agent outside, which only signs for this machine and this user. It does not
+  work for another server, nor from that server to the next.
+- `root` and `git` as the user are refused. An open connection stays open when the time is over.
+- With `code = false` no person is asked: only for a key that can do little.
+- The machine with the box needs OpenSSH 8.9 or newer. The server can be older.
+
+**There, the AI can do all that this login can.** So give it a key of its own, and install ai-sudo on the server too, with
+`[box]` rules there. In the server's `~/.ssh/authorized_keys`, put this before the key:
+
+```
+restrict,pty,command="/usr/local/sbin/ai-sudo login" ssh-ed25519 AAAA...
+```
+
+Whoever comes in with that key is then in a box there, and asks for more with `ai-sudo ask`, as here.
+
 ## Pushing to GitHub
 List a project under `[[push]]` (see [the example](dist/rules.example.toml)). In its folder, in the box:
 `ai-sudo push site`, or `ai-sudo push site v1.2.3` for a tag. `ai-sudo approve` shows the new commits and what they change,
@@ -121,7 +152,7 @@ app, or type the secret key into it. Then enter the 6 digits that the app shows,
 - A code counts once, for about a minute. 5 wrong ones stop that person's approvals for 15 minutes.
 
 ## Not in the box
-Podman and Docker, a plain `git push`, SSH, and anything else that needs what was left out. Files outside the listed
+Podman and Docker, a plain `git push`, SSH to machines that are not listed, and anything else that needs what was left out. Files outside the listed
 folders are gone when the box closes.
 
 ## Development

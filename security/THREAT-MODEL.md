@@ -14,12 +14,16 @@ Protects: your keys, your other programs and root on the machine, from an AI tha
 | Changing a script on the list | it must belong to root, folders above it too; checked again just before it runs |
 | Pushing something else than the person saw, or by force | the exact commit is fixed when asked; git refuses when the server has moved on |
 | Git settings or hooks that run outside the box | nobody outside runs git in the AI's folder; its reading side runs in a box |
+| Using SSH keys for more than the listed machines | they stay in an agent outside, tied to the server's identity and one user; it signs nothing else, forwards nowhere and loads no plug-ins |
+| Connecting without a person | the agent asks the service before each use; it is open only for the listed minutes after a code |
 | Guessing codes, or keeping the person out | 5 tries in 15 minutes; connections are limited per door |
 
 ## Not protected
 - An AI started without the box. It has everything the person has, except the code.
 - **What the AI wrote and the person then runs outside the box**: scripts, build files, git hooks, and the AI's own settings
   when it is later started without the box.
+- What the login on a listed machine can do there, and connections that are still open when the time is over. A key with
+  `ai-sudo login` on the server puts that end in a box too.
 - What a listed command does with content the AI made: deploying its code runs its code, and so does pushing it where GitHub runs it. The person is told when `.github` changes.
 - The network: the box has the internet and the services of this machine and the home network. On a desktop also programs
   that listen on an abstract socket, such as X11.

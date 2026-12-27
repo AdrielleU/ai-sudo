@@ -17,6 +17,9 @@ pub struct Rules {
     pub commands: Vec<Command>,
     #[serde(default, rename = "push")]
     pub pushes: Vec<Push>,
+    /// Machines that the box may reach with SSH.
+    #[serde(default, rename = "ssh")]
+    pub machines: Vec<Machine>,
     /// What a command started with `ai-sudo box` gets to see.
     #[serde(default, rename = "box")]
     pub walls: Walls,
@@ -51,6 +54,54 @@ pub struct Push {
     /// Whether new tags may be pushed too: for releases.
     #[serde(default)]
     pub tags: bool,
+}
+
+/// A machine that the box may reach with SSH, as one user, with a key that the box never sees.
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Machine {
+    pub name: String,
+    pub host: String,
+    #[serde(default = "ssh_port")]
+    pub port: u16,
+    pub user: String,
+    pub key: String,
+    /// false: the box may connect without a person. For a key that can do little there.
+    #[serde(default = "yes")]
+    pub code: bool,
+    /// How long new connections are possible after a code.
+    #[serde(default = "an_hour")]
+    pub minutes: u64,
+}
+
+fn ssh_port() -> u16 {
+    22
+}
+
+fn an_hour() -> u64 {
+    60
+}
+
+impl Machine {
+    fn check(&self) -> Result<(), String> {
+        let address = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':');
+        if !plain(&self.name) || self.name.contains('/') || !plain(&self.user) || self.user.contains('/') {
+            return Err("name and user can have letters, numbers, dots and dashes".into());
+        }
+        if self.host.is_empty() || self.host.starts_with('-') || !self.host.chars().all(address) {
+            return Err("host is a name or an address".into());
+        }
+        match self.user.as_str() {
+            "root" => {
+                Err("not as root: use an ordinary user there, and ai-sudo on that machine for the rest"
+                    .into())
+            }
+            "git" => Err("this key could push to every project it knows: use [[push]] for that".into()),
+            _ if self.minutes == 0 || self.minutes > 1440 => Err("minutes: 1 to 1440 (a day)".into()),
+            _ if !self.key.starts_with(['/', '~']) => Err("key: the whole path, or ~/...".into()),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Fits a file name and a git name, and can't be mistaken for an option.
@@ -157,10 +208,14 @@ pub fn safe_part(part: &str) -> Result<(), String> {
     if path.is_absolute() { files::only_root_changes(path) } else { Ok(()) }
 }
 
-/// Only the part about the box. That one runs as the person who starts it, so it needs no check.
-pub fn walls(path: &Path) -> Result<Walls, String> {
+/// Only the parts about the box. That one runs as the person who starts it, so it matters less who wrote them.
+pub fn walls(path: &Path) -> Result<(Walls, Vec<Machine>), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    toml::from_str::<Rules>(&text).map(|rules| rules.walls).map_err(|e| format!("{}: {e}", path.display()))
+    let rules: Rules = toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    for machine in &rules.machines {
+        machine.check().map_err(|why| format!("ssh {}: {why}", machine.name))?;
+    }
+    Ok((rules.walls, rules.machines))
 }
 
 /// The rule for pushing `what` of this project.
@@ -195,6 +250,13 @@ pub fn read(path: &Path) -> Result<Rules, String> {
             return Err(format!("push {} is there twice", push.name));
         }
     }
+    let mut names = std::collections::BTreeSet::new();
+    for machine in &rules.machines {
+        machine.check().map_err(|why| format!("ssh {}: {why}", machine.name))?;
+        if !names.insert(&machine.name) {
+            return Err(format!("ssh {} is there twice", machine.name));
+        }
+    }
     Ok(rules)
 }
 
@@ -209,6 +271,20 @@ mod tests {
 
     fn fill(given: &[&str]) -> Result<Vec<String>, String> {
         restart().fill(&given.iter().map(|g| (*g).to_owned()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn only_harmless_logins_fit() {
+        let machine = |more: &str| -> Result<(), String> {
+            let text = format!("name = 'web'\nhost = '10.0.0.1'\nkey = '~/.ssh/web'\n{more}");
+            toml::from_str::<Machine>(&text).map_err(|e| e.to_string())?.check()
+        };
+        assert_eq!(machine("user = 'ann'"), Ok(()));
+        for wrong in
+            ["user = 'root'", "user = 'git'", "user = '-x'", "user = 'a b'", "user = 'ann'\nminutes = 0", ""]
+        {
+            assert!(machine(wrong).is_err(), "{wrong}");
+        }
     }
 
     #[test]

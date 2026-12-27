@@ -28,6 +28,10 @@ jobs:
           ai-sudo ask failed
           mkdir -p ~/work && printf '[box]\nwrite = ["~/work"]\n' >box.toml
           sed -i '1i askers = ["x"]\napprovers = ["x"]' box.toml
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/web
+          echo "[127.0.0.1]:9 $(cut -d' ' -f1,2 ~/.ssh/web.pub)" >>~/.ssh/known_hosts
+          printf '[[ssh]]\nname = "web"\nhost = "127.0.0.1"\nport = 9\nuser = "ann"\nkey = "~/.ssh/web"\n' >>box.toml
+          ai-sudo box --rules box.toml grep -A3 'Host web' /etc/ssh/ssh_config
           ai-sudo box --rules box.toml bash -c 'touch ~/work/new; ls -A ~; ! sudo -n true; ai-sudo commands'
           test -e ~/work/new
           sudo ./real/uninstall.sh

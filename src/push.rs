@@ -63,7 +63,7 @@ pub fn look(person: &str, rule: &Push, what: &str, project: &str) -> Result<Look
 
     let asked = format!("refs/asked/{what}");
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
-    let reader = format!("--upload-pack={} box git-upload-pack", program.display());
+    let reader = format!("--upload-pack={} box-reader git-upload-pack", program.display());
     git(&[&quiet[..], &[&reader, project, &format!("+{wanted}:{asked}")]].concat())?;
     let commit = git(&["rev-parse", "--verify", &asked])?;
 

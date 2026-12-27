@@ -18,7 +18,7 @@ use nix::unistd::Pid;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::rules::{self, Command, Rules};
+use crate::rules::{self, Command, Machine, Rules};
 use crate::users::{self, Person};
 use crate::{files, push, totp};
 
@@ -52,6 +52,10 @@ pub enum Message {
         what: Option<String>,
         project: String,
     },
+    /// The agent of a box asks whether keys for these machines may be used.
+    Ssh {
+        names: Vec<String>,
+    },
     List,
     /// `shown` is the command the person was looking at.
     Approve {
@@ -72,6 +76,7 @@ pub enum Answer {
     List(Vec<Request>),
     Ran { request: Request, output: Option<String> },
     Refused,
+    Open,
     Error(String),
 }
 
@@ -104,6 +109,9 @@ pub struct Request {
     /// Not as root but as this person.
     #[serde(skip)]
     person: Option<Person>,
+    /// Runs nothing: opens SSH to these machines.
+    #[serde(skip)]
+    opens: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -118,6 +126,8 @@ struct State {
     requests: Vec<Request>,
     wrong: BTreeMap<String, Vec<Instant>>,
     talking: BTreeMap<(Door, u32), usize>,
+    /// Until when someone's boxes may connect to a machine.
+    open: BTreeMap<(String, String), Instant>,
 }
 
 struct Daemon {
@@ -233,7 +243,66 @@ impl Daemon {
         self.rules.approvers.iter().any(|a| a == name)
     }
 
+    fn machines(&self, names: &[String]) -> Result<Vec<&Machine>, String> {
+        let find = |name: &String| self.rules.machines.iter().find(|m| m.name == *name);
+        let found: Option<Vec<_>> = names.iter().map(find).collect();
+        found.filter(|all| !all.is_empty()).ok_or_else(|| "this machine is not on the list".to_owned())
+    }
+
+    fn ssh(&self, name: &str, names: &[String]) -> Result<Answer, String> {
+        if !self.rules.askers.iter().any(|a| a == name) {
+            return Err("you are not on the askers list".into());
+        }
+        let machines = self.machines(names)?;
+        let list = names.join(", ");
+        {
+            let state = self.state();
+            let open = |m: &&Machine| {
+                let until = state.open.get(&(name.to_owned(), m.name.clone()));
+                !m.code || until.is_some_and(|until| *until > Instant::now())
+            };
+            if machines.iter().all(open) {
+                log("ssh_used", &format!("by={name} machines={list:?}"));
+                return Ok(Answer::Open);
+            }
+        }
+        let about = machines.iter().map(|m| {
+            format!("{}: as {} at {} port {}, for {} minutes", m.name, m.user, m.host, m.port, m.minutes)
+        });
+        let about: Vec<String> = about.collect();
+        let request = self.add(Request {
+            id: 0,
+            by: name.to_owned(),
+            run: ["ssh".to_owned()].into_iter().chain(names.iter().cloned()).collect(),
+            title: format!("open SSH to {list}"),
+            about: format!("{}\n\nThe AI can then do there what that login can.", about.join("\n")),
+            is: Is::Waiting,
+            asked: Some(Instant::now()),
+            timeout: Duration::ZERO,
+            show_output: false,
+            person: None,
+            opens: names.to_vec(),
+        })?;
+        Ok(Answer::Asked(request))
+    }
+
+    fn open(&self, request: &Request) -> Answer {
+        let mut state = self.state();
+        for machine in self.machines(&request.opens).unwrap_or_default() {
+            let until = Instant::now() + Duration::from_secs(machine.minutes * 60);
+            state.open.insert((request.by.clone(), machine.name.clone()), until);
+        }
+        if let Some(kept) = state.requests.iter_mut().find(|r| r.id == request.id) {
+            kept.is = Is::Ok;
+        }
+        log("ssh_opened", &describe(request));
+        Answer::Ran { request: Request { is: Is::Ok, ..request.clone() }, output: None }
+    }
+
     fn run(&self, request: &Request, reader_approves: bool) -> Answer {
+        if !request.opens.is_empty() {
+            return self.open(request);
+        }
         log("started", &describe(request));
         let (is, output) =
             execute(&(request.id % 100).to_string(), &request.run, request.timeout, request.person.as_ref())
@@ -271,6 +340,7 @@ impl Daemon {
             timeout: Duration::from_secs(rule.timeout_seconds),
             show_output: rule.show_output,
             person: None,
+            opens: Vec::new(),
         };
         let request = self.add(request)?;
         if rule.code { Ok(Answer::Asked(request)) } else { Ok(self.run(&request, false)) }
@@ -321,6 +391,7 @@ impl Daemon {
             timeout: Duration::from_secs(600),
             show_output: true,
             person: Some(person),
+            opens: Vec::new(),
         })?;
         Ok(Answer::Asked(request))
     }
@@ -389,10 +460,16 @@ impl Daemon {
                     let tags = if p.tags { ", or a new tag" } else { "" };
                     format!("push {} [{}{tags}]", p.name, p.branches.join("|"))
                 });
-                Ok(Answer::Commands(self.rules.commands.iter().map(Command::usage).chain(pushes).collect()))
+                let machines = self.rules.machines.iter().map(|m| {
+                    let code = if m.code { "" } else { "   (no code needed)" };
+                    format!("ssh {}{code}", m.name)
+                });
+                let all = self.rules.commands.iter().map(Command::usage).chain(pushes);
+                Ok(Answer::Commands(all.chain(machines).collect()))
             }
             Message::Ask { command, values } => self.ask(name, &command, &values),
             Message::Push { name: push, what, project } => self.push(name, &push, what, &project),
+            Message::Ssh { names } => self.ssh(name, &names),
             Message::List => {
                 let state = self.state();
                 Ok(Answer::List(state.requests.iter().filter(|r| all || r.by == name).cloned().collect()))
