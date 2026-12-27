@@ -5,6 +5,58 @@ authenticator app. For Linux, one small program, written in Rust.
 
 **New and not reviewed by anyone else yet.** Read [what it does not protect](security/THREAT-MODEL.md) first.
 
+## Without and with ai-sudo
+An AI that you start in a terminal runs as you. Its own permission questions are part of the same program, so they help
+against mistakes, but they are not a wall. With ai-sudo, Linux holds the wall.
+
+| The AI wants to | Without: `claude` | With: `ai-sudo box claude` |
+|---|---|---|
+| Work in the projects you list | Yes | Yes |
+| Use the internet | Yes | Yes |
+| Read your SSH keys, logins and other files | Yes, all that you can read | No, they are not there |
+| Change a folder that you list as read-only | Yes | No |
+| Reach your other programs, terminals and tmux | Yes | No |
+| Use `sudo` | Yes, once it has your password or `sudo` does not ask | No, not even with the password |
+| Run a root command that you listed | Same as above | Only after your 6-digit code, that one command, once |
+| `git push` | Yes, with your login | Only listed projects, the commits you saw, after your code |
+| Approve its own request | - | No, not even with a right code |
+| Leave a program running after you close it | Yes | No |
+
+The same in a terminal, without:
+
+```
+$ ls ~/.ssh
+config  id_ed25519  id_ed25519.pub  known_hosts
+```
+
+And with, in the box:
+
+```
+$ ls ~/.ssh
+ls: cannot access '/home/ann/.ssh': No such file or directory
+$ sudo id
+sudo: The "no new privileges" flag is set, which prevents sudo from running as root.
+$ ai-sudo ask restart web.service
+1  /usr/bin/systemctl restart web.service  (asked by ann, waiting for a person)
+A person approves it with: ai-sudo approve 1
+```
+
+You, in another window:
+
+```
+$ ai-sudo approve 1
+As root, exactly this:
+
+  /usr/bin/systemctl restart web.service
+
+Asked by ann.
+Code from your authenticator app: 492039
+1  /usr/bin/systemctl restart web.service  (asked by ann, ok)
+```
+
+What you give up: Docker, Podman and SSH do not work in the box. What it can't stop: scripts that the AI wrote and that you
+then run outside the box, and anything in the folders you list. More: [what it does not protect](security/THREAT-MODEL.md).
+
 ## How it works
 1. `ai-sudo box claude` starts the AI (any command) as you, in a box. It sees the system read-only and the folders you
    list, and nothing else of yours: no keys, no sudo, no other programs or terminals.
