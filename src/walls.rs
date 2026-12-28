@@ -4,18 +4,20 @@
 //! No other processes or terminals, no sudo, no keys. Linux itself holds the walls (namespaces); no root is needed.
 
 use std::fs;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::{FileTypeExt, symlink};
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use nix::fcntl::{OFlag, open, openat};
 use nix::mount::{MntFlags, MsFlags, mount, umount2};
 use nix::sched::{CloneFlags, unshare};
 use nix::sys::prctl;
 use nix::sys::signal::Signal;
-
+use nix::sys::stat::Mode;
 use nix::sys::wait::{WaitStatus, wait};
 use nix::unistd::{getgid, getuid, pivot_root};
 use seccompiler::{
@@ -70,15 +72,50 @@ fn failed<'a, E: std::fmt::Display>(what: &'a str) -> impl Fn(E) -> String + 'a 
     move |e| format!("the box could not be made: {what}: {e}")
 }
 
+/// Where a path really leads. A link on the way that lies in a folder the box may change is refused: a command in an
+/// earlier box could have put it there, to be shown something else of yours in this one.
+fn really(path: &Path, writable: &[PathBuf]) -> Result<PathBuf, String> {
+    let mut real = PathBuf::from("/");
+    let mut rest: Vec<PathBuf> = path.components().rev().map(|c| PathBuf::from(c.as_os_str())).collect();
+    let mut links = 0;
+    while let Some(part) = rest.pop() {
+        if part == Path::new("..") {
+            real.pop();
+            continue;
+        }
+        let next = real.join(&part);
+        let Ok(target) = fs::read_link(&next) else {
+            real = next;
+            continue;
+        };
+        links += 1;
+        if links > 40 {
+            return Err("too many links".into());
+        }
+        if writable.iter().any(|folder| real.starts_with(folder)) {
+            return Err(format!("{} is a link in a folder that the box may change", next.display()));
+        }
+        rest.extend(target.components().rev().map(|c| PathBuf::from(c.as_os_str())));
+    }
+    Ok(real)
+}
+
 fn plan(walls: &Walls, home: &Path, command: &[&str]) -> Result<Plan, String> {
+    let whole =
+        |text: &str| text.strip_prefix("~/").map_or_else(|| PathBuf::from(text), |rest| home.join(rest));
+    let changeable: Vec<PathBuf> =
+        walls.write.iter().filter_map(|text| whole(text).canonicalize().ok()).collect();
     let mut parts = Vec::new();
     for (list, writable) in [(&walls.write, true), (&walls.read, false)] {
         for text in list {
-            let path = text.strip_prefix("~/").map_or_else(|| PathBuf::from(text), |rest| home.join(rest));
+            let path = whole(text);
             if !path.is_absolute() || path.components().any(|c| c.as_os_str() == "..") {
                 return Err(format!("{text}: write a whole path, or one that starts with ~/"));
             }
             let real = path.canonicalize().map_err(|e| format!("{text}: {e}"))?;
+            if really(&path, &changeable).map_err(|why| format!("{text}: {why}"))? != real {
+                return Err(format!("{text}: it changed just now"));
+            }
             for p in [&path, &real] {
                 if home.starts_with(p) || NEVER.iter().any(|never| p.starts_with(never)) {
                     return Err(format!(
@@ -173,11 +210,28 @@ fn mounts_below(top: &Path) -> Result<Vec<(PathBuf, String)>, String> {
     Ok(fields.filter(|(point, _)| point.starts_with(top)).collect())
 }
 
+/// Opens a path without following any link, and holds on to what is there now.
+fn hold(path: &Path) -> Result<OwnedFd, String> {
+    let what = path.display().to_string();
+    let how = OFlag::O_PATH | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    let mut at = open("/", how, Mode::empty()).map_err(failed(&what))?;
+    for part in path.components().filter(|c| matches!(c, Component::Normal(_))) {
+        at = openat(&at, part.as_os_str(), how, Mode::empty()).map_err(failed(&what))?;
+    }
+    Ok(at)
+}
+
 /// Shows `real` (of the old machine) at `seen` (of the new one).
 fn bind(real: &Path, seen: &Path, writable: bool) -> Result<(), String> {
     let what = seen.display().to_string();
-    let from = Path::new("/old").join(real.strip_prefix("/").unwrap_or(real));
+    // Both are taken as they are, without following links that a command in another box may be making just now.
+    let held = hold(&Path::new("/old").join(real.strip_prefix("/").unwrap_or(real)))?;
+    let from = PathBuf::from(format!("/old/proc/self/fd/{}", held.as_raw_fd()));
     let to = Path::new("/new").join(seen.strip_prefix("/").unwrap_or(seen));
+    let there = to.ancestors().find(|part| part.symlink_metadata().is_ok()).unwrap_or(&to);
+    if there.canonicalize().map_err(failed(&what))? != there {
+        return Err(format!("the box could not be made: {what} leads somewhere else"));
+    }
     let kind = fs::metadata(&from).map_err(failed(&what))?;
     if kind.is_dir() {
         fs::create_dir_all(&to).map_err(failed(&what))?;
@@ -256,7 +310,9 @@ fn furnish(plan: &Plan) -> Result<(), String> {
             }
             path
         });
-        if target.starts_with("/run") && old.join(target.strip_prefix("/").unwrap_or(&target)).exists() {
+        // The second one is where Windows keeps it for the Linux inside it (WSL).
+        let known = target.starts_with("/run") || target == Path::new("/mnt/wsl/resolv.conf");
+        if known && old.join(target.strip_prefix("/").unwrap_or(&target)).exists() {
             bind(&target, &target, false)?;
         }
     }
@@ -271,17 +327,21 @@ fn furnish(plan: &Plan) -> Result<(), String> {
 }
 
 /// The terminal is shared with the box. Two old calls would let the command type into it, and so run something as you
-/// after it ended. The kernel's key store is shared by all your programs, so that is closed too.
+/// after it ended. The kernel's key store is shared by all your programs, so that is closed too. And so is the direct
+/// line from a virtual machine to the computer around it (vsock): under Windows it can start programs there. io_uring
+/// would open that line without asking this filter; programs do without it.
 fn forbid_calls() -> Result<(), String> {
-    let typing = |call: u64| {
-        SeccompCondition::new(1, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, call)
+    let only = |place: u8, value: u64| {
+        SeccompCondition::new(place, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, value)
             .and_then(|condition| SeccompRule::new(vec![condition]))
             .map_err(failed("calls"))
     };
     // TIOCSTI and TIOCLINUX, the same numbers on x86 and ARM.
-    let terminal = vec![typing(0x5412)?, typing(0x541C)?];
+    let terminal = vec![only(1, 0x5412)?, only(1, 0x541C)?];
     let calls = [
         (libc::SYS_ioctl, terminal),
+        (libc::SYS_socket, vec![only(0, libc::AF_VSOCK.unsigned_abs().into())?]),
+        (libc::SYS_io_uring_setup, vec![]),
         (libc::SYS_add_key, vec![]),
         (libc::SYS_keyctl, vec![]),
         (libc::SYS_request_key, vec![]),
@@ -360,6 +420,17 @@ mod tests {
         symlink("/run", home.join("work/link")).expect("a link");
         for wrong in ["~/", "/", &above, "/run", "/proc/1", "work", "~/work/../..", "~/work/link", "~/none"] {
             assert!(plan(&walls(wrong, "~/work"), &home, &["x"]).is_err(), "{wrong}");
+        }
+        // A link of one's own on the way is fine, but not where the box could have made it.
+        symlink(home.join("work"), home.join("short")).expect("a link");
+        assert!(plan(&walls("~/short", "~/short/live"), &home, &["x"]).is_ok());
+        fs::write(home.join("password"), "").expect("a file");
+        fs::create_dir(home.join("work/sub")).expect("a folder");
+        symlink("../../password", home.join("work/sub/live")).expect("a link");
+        symlink("sub", home.join("work/other")).expect("a link");
+        for wrong in ["~/work/sub/live", "~/short/sub/live", "~/work/other/live", "~/work/other"] {
+            let why = plan(&walls("~/work", wrong), &home, &["x"]).err().unwrap_or_default();
+            assert!(why.contains("is a link in a folder"), "{wrong}: {why}");
         }
         fs::remove_dir_all(home).expect("removed");
     }

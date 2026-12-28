@@ -6,7 +6,9 @@ Protects: your keys, your other programs and root on the machine, from an AI tha
 |---|---|
 | Reading keys, logins, other projects | they are not in the box; only listed folders are |
 | Undoing the walls | a second namespace without rights over the first; no further ones; no new powers (sudo) |
+| Leaving a link behind, to be shown something else next time | links in a folder that the box may change are refused |
 | Reaching other programs or terminals | own processes, terminals, `/tmp` and `/run` |
+| From a virtual machine to the computer around it | the direct line (vsock) is closed; under Windows (WSL2) no Windows program starts |
 | Typing into the person's terminal | those calls are closed |
 | Approving its own request | the box has no door for it; the service also checks that the caller is in no box or container |
 | An old or leaked code | counts once, for about a minute |
@@ -27,5 +29,6 @@ Protects: your keys, your other programs and root on the machine, from an AI tha
 - What a listed command does with content the AI made: deploying its code runs its code, and so does pushing it where GitHub runs it. The person is told when `.github` changes.
 - The network: the box has the internet and the services of this machine and the home network. On a desktop also programs
   that listen on an abstract socket, such as X11.
+- Windows around a Linux in it (WSL2): whoever is signed in to Windows is root in that Linux, without a password.
 - What is in the listed folders, the AI's own login included.
 - A person who approves without reading; a stolen authenticator key; root; a hole in the Linux kernel.

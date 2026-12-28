@@ -308,6 +308,9 @@ fn run(arguments: &[&str]) -> Result<(), String> {
             Ok(())
         }
         ["daemon"] => daemon::serve(),
+        [word, ..] if !OWN.contains(word) && !word.starts_with('-') => Err(format!(
+            "{word} is not installed here, or not in your PATH. All that ai-sudo can do: ai-sudo help"
+        )),
         _ => Err(HELP.to_owned()),
     }
 }

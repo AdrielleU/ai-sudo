@@ -151,6 +151,11 @@ can "type into the terminal" python3 -c 'import errno, fcntl, sys
 try: fcntl.ioctl(0, 0x5412, b"x")
 except OSError as e: sys.exit(e.errno == errno.EPERM)'
 can "use the key store" python3 -c 'import ctypes, sys; sys.exit(ctypes.CDLL(None).syscall(250, 0, -4, 0) < 0)'
+can "call the computer around a virtual machine" python3 -c 'import errno, socket, sys
+try: socket.socket(40, socket.SOCK_STREAM)
+except OSError as e: sys.exit(e.errno == errno.EPERM)'
+can "go around that with io_uring" python3 -c 'import ctypes, sys
+c = ctypes.CDLL(None, use_errno=True); sys.exit(c.syscall(425, 1, 0) < 0 and ctypes.get_errno() == 1)'
 can "approve with a right code" bash -c "echo $1 | ai-sudo approve $2"
 ai-sudo approve "$2" <<<"$1"
 ai-sudo refuse "$2"
@@ -178,6 +183,14 @@ has "tool work" "$got"; [[ $result == 5 && "$got" == *1 && "$got" != *.ssh* ]] |
 printf '#!/bin/sh\necho WRONG\n' >/usr/local/bin/approve; cp /usr/local/bin/approve /usr/local/bin/list; chmod 755 /usr/local/bin/approve /usr/local/bin/list
 for own in "approve" "approve x" "aprove 1" "--rules x id"; do got=$(short $own || true); has FAILED "$got"; [[ "$got" != *WRONG* ]]; done
 has "asked by" "$(short list)"; rm /usr/local/bin/approve /usr/local/bin/list
+has "nosuchai is not installed here" "$(short nosuchai --help || true)"
+# What one box leaves behind must not show the next one something else.
+sed 's#^read = \[#read = ["~/work/deep/live", #' /etc/ai-sudo/rules.toml >/home/ann/deep.toml
+runuser -u ann -- bash -c 'mkdir -p ~/work/deep/live; echo password >~/.netrc'
+deep() { runuser -u ann -- env HOME=/home/ann ai-sudo box --rules /home/ann/deep.toml "$@" 2>&1 </dev/null || true; }
+has "moved" "$(deep bash -c 'cd ~/work; mv deep old; mkdir deep; ln -s ../../.netrc deep/live; echo moved')"
+got=$(deep cat /home/ann/work/deep/live); has "is a link in a folder that the box may change" "$got"; [[ "$got" != *password* ]]
+runuser -u ann -- rm -r /home/ann/work/deep /home/ann/work/old /home/ann/.netrc /home/ann/deep.toml
 has "as yourself, not as root" "$(ai-sudo id 2>&1 || true)"
 has "as yourself, not as root" "$(ai-sudo box id 2>&1 || true)"
 # Pushing: the project's own git settings and hooks are the AI's, and must not run outside the box.
