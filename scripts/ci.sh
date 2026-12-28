@@ -84,6 +84,11 @@ packaged() {
   want "say who approves" "$(on ai-sudo set-up)"
   want "there is no user bob" "$(on ai-sudo set-up bob)"
   want "No such file" "$(on ls /etc/ai-sudo/rules.toml)"
+  # A service that can't start is said before the key is shown.
+  on bash -c 'sed "s/ann/bob/" /usr/share/doc/ai-sudo/rules.example.toml >/etc/ai-sudo/rules.toml; echo "approvers = [\"ann\"]" >/tmp/a
+    sed -i -e "/^approvers/d" -e "/^askers/r /tmp/a" /etc/ai-sudo/rules.toml' >/dev/null
+  want "the service did not start" "$(on ai-sudo set-up ann)"
+  on bash -c 'systemctl disable -q --now ai-sudo; systemctl reset-failed ai-sudo; rm /etc/ai-sudo/rules.toml' >/dev/null
   want "ok" "$(python3 tests/install-offer.py "$machine" package)"
   want "active enabled" "$(on bash -c 'echo $(systemctl is-active ai-sudo; systemctl is-enabled ai-sudo)')"
   want "644 root" "$(on stat -c '%a %U' /etc/ai-sudo/rules.toml)"

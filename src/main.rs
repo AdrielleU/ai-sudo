@@ -15,6 +15,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
+use std::time::Duration;
 
 use daemon::{Answer, Is, Message, Request};
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -197,7 +198,13 @@ fn first_time(name: &str) -> Result<(), String> {
     }
     if Path::new("/run/systemd/system").exists() {
         let started = Command::new("systemctl").args(["enable", "-q", "--now", "ai-sudo"]).status();
-        if !started.map_err(|e| format!("systemctl: {e}"))?.success() {
+        let started = started.map_err(|e| format!("systemctl: {e}"))?.success();
+        // systemd does not wait for it, but the code that comes next needs what the service makes.
+        let answers = || {
+            std::thread::sleep(Duration::from_millis(100));
+            UnixStream::connect(daemon::APPROVE).is_ok()
+        };
+        if !started || !(0..50).any(|_| answers()) {
             return Err("the service did not start. See: journalctl -u ai-sudo".into());
         }
     }

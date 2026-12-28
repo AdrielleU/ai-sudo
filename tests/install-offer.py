@@ -17,7 +17,10 @@ def until(text):
     end = time.time() + 30
     while text not in seen:
         assert time.time() < end, f"waited for {text!r}, got: {seen}"
-        seen += os.read(fd, 4096).decode(errors="replace")
+        try:
+            seen += os.read(fd, 4096).decode(errors="replace")
+        except OSError:
+            sys.exit(f"it ended before {text!r}, got: {seen}")
 
 
 if sys.argv[2] != "package":
