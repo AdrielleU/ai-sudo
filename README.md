@@ -3,11 +3,34 @@
 Start an AI in a locked box. What it needs beyond the box, it asks for, and you approve with a 6-digit code from your
 authenticator app. For Linux, one small program, written in Rust.
 
-**New and not reviewed by anyone else yet.** Read [what it does not protect](security/THREAT-MODEL.md) first.
+**New and not reviewed by anyone else yet.** Read [what it does not protect](security/THREAT-MODEL.md) first. Reviews are
+[very welcome](CONTRIBUTING.md).
+
+## Why: a guardrail is a promise, this is a restriction
+Most safety around an AI is a guardrail: instructions, and permission questions that the AI program asks itself. They
+help against mistakes. But an AI that is tricked by a web page, or that goes its own way, is on the same side as those
+guardrails, and has all that you have. ai-sudo does not ask the AI to behave. The Linux kernel holds the walls, and what
+goes beyond them needs a code from a device that the AI can't reach.
+
+**"But I run it in a virtual machine."** That protects the computer around it, and it is a good idea. But what you put in
+the machine so that the AI can work (SSH keys, the GitHub login, `sudo`, the way to your servers) is all within its reach.
+ai-sudo works inside the virtual machine, around the AI:
+
+| If the AI turns against you | Guardrails only | In a virtual machine | ai-sudo, in a virtual machine or not |
+|---|---|---|---|
+| What holds it back | The AI program itself | The wall around the machine | The Linux kernel, around the AI |
+| The computer around the machine | - | Protected, except what you share | - (use both) |
+| Your keys and logins on that machine | Open to it | Open to it | Not there |
+| Your servers | All that your keys open | All that your keys open | Only listed ones, after your code |
+| Root on that machine | If it can use `sudo` | If it can use `sudo` | Only listed commands, each after your code |
+| Staying after you close it | Yes | Yes | No, all its programs end |
+
+**This makes a takeover much smaller. It does not make it impossible.** Such an AI can still damage the folders that you
+listed, send what it sees there to the internet, write code that does harm once you run it elsewhere, or use a hole in the
+Linux kernel. So list little, read before you approve, keep backups, and use a virtual machine as a second wall.
 
 ## Without and with ai-sudo
-An AI that you start in a terminal runs as you. Its own permission questions are part of the same program, so they help
-against mistakes, but they are not a wall. With ai-sudo, Linux holds the wall.
+An AI that you start in a terminal runs as you:
 
 | The AI wants to | Without: `claude` | With: `ai-sudo claude` |
 |---|---|---|
@@ -55,8 +78,7 @@ Code from your authenticator app: 492039
 1  /usr/bin/systemctl restart web.service  (asked by ann, ok)
 ```
 
-What you give up: Docker and Podman do not work in the box, nor SSH to machines that are not listed. What it can't stop: scripts that the AI wrote and that you
-then run outside the box, and anything in the folders you list. More: [what it does not protect](security/THREAT-MODEL.md).
+What you give up: Docker and Podman do not work in the box, nor SSH to machines that are not listed.
 
 ## How it works
 1. `ai-sudo claude` starts the AI (or any other program) as you, in a box. It sees the system read-only and the folders you
@@ -66,8 +88,15 @@ then run outside the box, and anything in the folders you list. More: [what it d
    for your code. A service that runs as root checks the code and runs that command, once.
 
 ## Install
-For x86_64 and aarch64, on any Linux with systemd. While you connect your authenticator app (see below), let no AI run
-outside the box.
+| Your system | What to use |
+|---|---|
+| AlmaLinux, Rocky, RHEL, CentOS Stream, Fedora | `.rpm` |
+| Debian, Ubuntu | `.deb` |
+| Any other Linux with systemd | `.tar.gz` |
+| Windows, macOS | Not possible directly: the walls are part of Linux. Use a Linux virtual machine there |
+
+All for x86_64 (Intel, AMD) and aarch64 (ARM), from [the latest release](https://github.com/AdrielleU/ai-sudo/releases/latest).
+While you connect your authenticator app (see below), let no AI run outside the box.
 
 **AlmaLinux, Rocky, RHEL, CentOS Stream, Fedora:**
 
@@ -76,10 +105,19 @@ sudo dnf install https://github.com/AdrielleU/ai-sudo/releases/latest/download/a
 sudo ai-sudo set-up
 ```
 
-The first line installs it, the second starts it and connects your authenticator app. Update: the first line again; your
-rules stay. Remove: `sudo dnf remove ai-sudo`; your rules stay in `/etc/ai-sudo`. The package is not signed.
+**Debian, Ubuntu:**
 
-**Debian, Ubuntu and others:**
+```
+curl -fLO https://github.com/AdrielleU/ai-sudo/releases/latest/download/ai-sudo-$(uname -m).deb
+sudo apt install ./ai-sudo-$(uname -m).deb
+sudo ai-sudo set-up
+```
+
+`set-up` starts it and connects your authenticator app. To update, install the new package the same way: your rules stay.
+Remove it with `sudo dnf remove ai-sudo` or `sudo apt remove ai-sudo`: your rules stay in `/etc/ai-sudo`. The packages are
+not signed; each release has checksums (`SHA256SUMS`).
+
+**Any other Linux:**
 
 ```
 curl -fsSL https://github.com/AdrielleU/ai-sudo/releases/latest/download/ai-sudo-$(uname -m).tar.gz | tar xz
@@ -89,8 +127,6 @@ sudo ./ai-sudo/install.sh
 At the end it offers to connect your authenticator app. The same two lines update it and keep your rules;
 `sudo ./ai-sudo/uninstall.sh` removes everything. Installed this way, the program is `/usr/local/sbin/ai-sudo`: use that
 where this page says `sudo ai-sudo` or `/usr/bin/ai-sudo`.
-
-Each release has checksums (`SHA256SUMS`).
 
 ## Rules
 `/etc/ai-sudo/rules.toml`, which only root can change. The box starts empty, so first list what the AI may see. For Claude
@@ -171,6 +207,7 @@ app, or type the secret key into it. Then enter the 6 digits that the app shows,
 Podman and Docker, a plain `git push`, SSH to machines that are not listed, and anything else that needs what was left out. Files outside the listed
 folders are gone when the box closes.
 
-## Development
-`scripts/ci.sh` runs every check in containers (podman; no Rust needed), on AlmaLinux 10 and 8, Debian 13 and Ubuntu 24.04.
-`tests/e2e.sh` tries to get out of the box. MIT license.
+## Contributing
+Changes, questions and attempts to break it are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). A way out of the box goes to
+[SECURITY.md](SECURITY.md), not into an issue. `scripts/ci.sh` runs every check in containers (podman; no Rust needed), on
+AlmaLinux 10 and 8, Debian 13 and Ubuntu 24.04, and `tests/e2e.sh` tries to get out of the box. MIT license.

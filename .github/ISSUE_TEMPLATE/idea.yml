@@ -1,0 +1,10 @@
+name: Something new
+description: Ask before you build it. This tool stays small.
+body:
+  - type: textarea
+    id: need
+    attributes: { label: "What do you want to do that does not work now?" }
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes: { label: "How could it work, and what could an AI misuse about it?" }

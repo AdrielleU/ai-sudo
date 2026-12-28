@@ -1,0 +1,20 @@
+name: Something does not work
+description: Not for a way out of the box. Please report that privately (Security tab).
+body:
+  - type: input
+    id: version
+    attributes: { label: Version, description: "ai-sudo --version", placeholder: ai-sudo 0.7.0 }
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes: { label: Your Linux, placeholder: Ubuntu 24.04 in a virtual machine }
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What you did, what happened, and what you expected
+      description: The commands and their output. Leave out keys, codes and private names.
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes: { label: "The service's log", description: "sudo journalctl -u ai-sudo -n 50", render: text }
