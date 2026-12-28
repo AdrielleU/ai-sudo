@@ -1,0 +1,33 @@
+[package]
+name = "ai-sudo-windows"
+version = "0.9.0"
+edition = "2024"
+publish = false
+description = "ai-sudo for Windows: start an AI in a lock of Windows itself, or in the ai-sudo box of the Linux inside it"
+
+[[bin]]
+name = "ai-sudo"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+crossterm_winapi = "0.9"
+mxc-sdk = "1.3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+
+[profile.release]
+lto = true
+strip = true
+overflow-checks = true
+
+# Its own project: the Linux program needs nothing from here.
+[workspace]

@@ -1,7 +1,7 @@
 # ai-sudo
 
 Start an AI in a locked box. What it needs beyond the box, it asks for, and you approve with a 6-digit code from your
-authenticator app. For Linux, one small program, written in Rust.
+authenticator app. For Linux, and Windows 11 with [some limits](#install). One small program, written in Rust.
 
 **New and not reviewed by anyone else yet.** Read [what it does not protect](security/THREAT-MODEL.md) first. Reviews are
 [very welcome](CONTRIBUTING.md).
@@ -93,7 +93,7 @@ What you give up: Docker and Podman do not work in the box, nor SSH to machines 
 | AlmaLinux, Rocky, RHEL, CentOS Stream, Fedora | `.rpm` |
 | Debian, Ubuntu | `.deb` |
 | Any other Linux with systemd | `.tar.gz` |
-| Windows | The Linux inside Windows (WSL2): see below |
+| Windows 11 | `.exe` for the lock of Windows itself, or the Linux inside Windows (WSL2): see below |
 | macOS | Not possible directly: the walls are part of Linux. Use a Linux virtual machine there |
 
 All for x86_64 (Intel, AMD) and aarch64 (ARM), from [the latest release](https://github.com/AdrielleU/ai-sudo/releases/latest).
@@ -129,23 +129,42 @@ At the end it offers to connect your authenticator app. The same two lines updat
 `sudo ./ai-sudo/uninstall.sh` removes everything. Installed this way, the program is `/usr/local/sbin/ai-sudo`: use that
 where this page says `sudo ai-sudo` or `/usr/bin/ai-sudo`.
 
-**Windows:** the AI runs in the Linux that Windows brings along (WSL2). In PowerShell, once:
+**Windows 11**, two ways. `ai-sudo --native claude` and `ai-sudo --wsl claude` choose one; without them `use` in your
+rules decides.
+
+| | `--native` | `--wsl` |
+|---|---|---|
+| The wall | Windows itself ([Microsoft's MXC](https://github.com/microsoft/mxc), new too) | The ai-sudo box, in the Linux inside Windows |
+| Windows programs in it | Yes, but not Git Bash: Claude Code uses PowerShell | No |
+| Root commands, SSH and pushes after your code | Not yet: they are simply not possible | Yes |
+| Your files, SSH keys and logins | Only the folders you list | Only the folders you list |
+| What it can read anyway | Windows' own folders, and your part of the registry: settings made with `setx` too | The system of that Linux |
+| Needs | Windows 11 24H2 or newer, with its updates | WSL2, and ai-sudo installed there |
+
+Install, in PowerShell (on a computer with an ARM processor: `aarch64` instead of `x86_64`):
+
+```
+$to = "$env:LOCALAPPDATA\Programs\ai-sudo"; mkdir -Force $to
+curl.exe -fL -o "$to\ai-sudo.exe" https://github.com/AdrielleU/ai-sudo/releases/latest/download/ai-sudo-x86_64.exe
+[Environment]::SetEnvironmentVariable('PATH', [Environment]::GetEnvironmentVariable('PATH', 'User') + ";$to", 'User')
+```
+
+Open a new PowerShell. The first `ai-sudo claude` makes your rules, `%APPDATA%\ai-sudo\rules.toml`: list your projects
+there, and start it again in one of them. `ai-sudo check` says if your Windows can do it. Tried by our checks on Windows 11
+with an ARM processor; for `x86_64` the program is built, but nobody has tried the lock there yet.
+
+**For `--wsl`**, once in PowerShell:
 
 ```
 wsl --install -d Ubuntu-24.04
 ```
 
 Open "Ubuntu" from the start menu, and there install the AI, and ai-sudo as for Ubuntu above. From then on, start it in
-Ubuntu with `ai-sudo claude`, or in PowerShell, in the folder of your project:
-
-```
-wsl -d Ubuntu-24.04 --exec bash -lc "ai-sudo claude"
-```
+Ubuntu with `ai-sudo claude`, or in PowerShell, in the folder of your project, with `ai-sudo --wsl claude`.
 
 - Your Windows folders are under `/mnt/c`. List the ones that the AI needs, like `"/mnt/c/Users/ann/projects"`. Folders
   in the Linux itself are faster.
 - From the box no Windows program can be started, so tools that exist only for Windows do not work there.
-- A lock for the AI programs of Windows itself is in the works.
 
 ## Other AIs
 `ai-sudo` starts any program in the box, with its arguments: `ai-sudo codex`, `ai-sudo gemini`. Under `[box]`, list the

@@ -1,0 +1,12 @@
+# What an AI started with "ai-sudo claude" may see on this Windows. Nothing else of yours is there.
+# ~ is your home folder. In this file, write / instead of \
+use = "native"           # or "wsl": in the Linux inside Windows, with the rules there. For once: ai-sudo --wsl claude
+
+[box]
+write = ["~/.claude"]    # add your projects, like "~/projects"
+read = ["~/.local/bin", "~/.local/share/claude"]
+keep_env = []            # names of settings (environment variables) that it may see
+localhost = false        # true: it reaches services on this computer, like Ollama
+
+[wsl]
+distribution = ""        # empty: the usual one

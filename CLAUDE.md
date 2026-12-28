@@ -2,7 +2,8 @@
 
 What it is and how it works: README.md. What it does not protect: security/THREAT-MODEL.md.
 
-- All checks, same as CI: `scripts/ci.sh`. Release: the version in `Cargo.toml`, then a tag `vX.Y.Z`.
+- All checks, same as CI: `scripts/ci.sh`. Release: the version in `Cargo.toml` and `windows/Cargo.toml`, then a tag `vX.Y.Z`.
+- `windows/` is its own small program (`--native`, `--wsl`). GitHub's Windows 11 tries its lock with `tests/windows.ps1`.
 - How changes are made: CONTRIBUTING.md. An AI never adds `Signed-off-by`, and says that it helped.
 - This repo is public: no names, machines or private paths of an installation.
 - The AI runs as the person, in the box (`src/walls.rs`). No separate user for it: decided 2026-12-27.

@@ -20,6 +20,14 @@ Protects: your keys, your other programs and root on the machine, from an AI tha
 | Connecting without a person | the agent asks the service before each use; it is open only for the listed minutes after a code |
 | Guessing codes, or keeping the person out | 5 tries in 15 minutes; connections are limited per door |
 
+## Windows, `--native`
+The wall is Microsoft's (MXC, ProcessContainer), and ai-sudo decides what is listed. `tests/windows.ps1` tries on Windows
+11: reading unlisted files, also through links; changing read-only folders and the rules; the registry's start-up list,
+planned tasks and saved passwords; administrator rights; ending other programs; services of this computer; staying after
+the end. Keys that a program typed into your window are thrown away before your own shell reads them. The approvals by code
+do not exist there. It can read your part of the registry, and what it may read or write outside your home folder is
+decided by the rights that Windows gives to every app container.
+
 ## Not protected
 - An AI started without the box. It has everything the person has, except the code.
 - **What the AI wrote and the person then runs outside the box**: scripts, build files, git hooks, and the AI's own settings

@@ -24,6 +24,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
-          cd files && sha256sum ./*.tar.gz ./*.rpm ./*.deb | sed 's# \./# #' >SHA256SUMS && cat SHA256SUMS
+          for f in Cargo.toml windows/Cargo.toml; do grep -qx "version = \"${GITHUB_REF_NAME#v}\"" $f; done
+          cd files && sha256sum ./*.tar.gz ./*.rpm ./*.deb ./*.exe | sed 's# \./# #' >SHA256SUMS && cat SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes ./*
