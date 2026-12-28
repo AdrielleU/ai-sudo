@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The whole thing with real users, in a throwaway container (scripts/ci.sh starts it). Never on a real machine.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "stopped at line $LINENO: $BASH_COMMAND"' ERR
 [[ -e /run/.containerenv && $(id -u) == 0 ]] || { echo "only as root in a container" >&2; exit 1; }
 useradd -m bot; useradd -m ann; useradd -m eve; useradd -m rita
 install -m 755 "$1" /usr/local/sbin/ai-sudo
@@ -256,7 +257,7 @@ say other-machine-same-name ssh $o -p 2202 web echo GOT IN
 say hop ssh $o -A web "echo \${SSH_AUTH_SOCK:+with the agent}; ssh $o -p 2202 rita@127.0.0.1 echo GOT IN"
 say forwarded-key ssh $o -A web "ssh-add -L"
 say sign env SSH_AUTH_SOCK=/run/ai-sudo-ssh/agent bash -c 'ssh-add -L | wc -l; echo x | ssh-keygen -Y sign -n git -f /run/ai-sudo-ssh/web.pub >/dev/null && echo GOT IN'
-say plug-in env SSH_AUTH_SOCK=/run/ai-sudo-ssh/agent bash -c 'echo | ssh-add -s $(find /usr/lib* -name "p11-kit-*.so" -o -name "libc.so.6" | head -1) && echo GOT IN'
+say plug-in env SSH_AUTH_SOCK=/run/ai-sudo-ssh/agent bash -c 'echo | setsid -w ssh-add -s $(find /usr/lib* -name "p11-kit-*.so" -o -name "libc.so.6" | head -1) && echo GOT IN'
 say settings bash -c 'echo x >>/run/ai-sudo-ssh/config && echo GOT IN'
 say boxed ssh boxed 'id -un; ls -A ~; cat ~/private; sudo -n id; ls /run/ai-sudo-ssh'
 say boxed-as-self ssh -tt boxed 'awk "/NoNewPrivs/ {print \$2}" /proc/self/status'

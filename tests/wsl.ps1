@@ -16,3 +16,4 @@ Set-Location C:\t\project
 $got = (wsl -d Ubuntu-24.04 -u ann -- ai-sudo bash -c 'cat a.txt; echo from the box >b.txt; ls /mnt/c/t; exit 7') -join ' '
 if ($LASTEXITCODE -ne 7 -or $got.Trim() -ne 'from Windows project' -or (Get-Content b.txt) -ne 'from the box') { "NOT OK: $got"; exit 1 }
 'ok: started from Windows'
+exit 0
