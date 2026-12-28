@@ -1,6 +1,6 @@
 //! The 6-digit codes of authenticator apps (RFC 6238: SHA-1, 30 seconds). Each code counts once.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha1::Sha1;
 use zeroize::Zeroizing;
 
