@@ -11,6 +11,7 @@ mod walls;
 
 use std::fs;
 use std::io::{IsTerminal, Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
@@ -36,8 +37,8 @@ The AI, in the box:
   ai-sudo list                  what was asked, and how it went
 Root:
   ai-sudo check                 is /etc/ai-sudo/rules.toml good?
-  ai-sudo set-up NAME [--new]   shows a QR code and a secret key for the authenticator app of an approver;
-                                --new makes new ones, and the old ones stop at once
+  ai-sudo set-up [NAME] [--new] starts the service, and shows a QR code and a secret key for the authenticator app of
+                                an approver (you, without NAME); --new makes new ones, and the old ones stop at once
   ai-sudo daemon                started by systemd
 On a server:
   ai-sudo login                 for authorized_keys: whoever comes in with that key is in a box there
@@ -182,10 +183,34 @@ fn qr(name: &str, key: &str) -> Result<Option<Zeroizing<String>>, String> {
     Ok(Some(picture))
 }
 
-fn set_up(name: &str, new: bool) -> Result<(), String> {
+/// The first time after a package was installed: rules that let nothing in yet, and the service.
+fn first_time(name: &str) -> Result<(), String> {
+    let path = Path::new(daemon::RULES);
+    if !path.exists() {
+        users::find(name)?;
+        let example = include_str!("../dist/rules.example.toml").replace("\"ann\"", &format!("\"{name}\""));
+        let write = || -> std::io::Result<()> {
+            fs::File::create_new(path)?.write_all(example.as_bytes())?;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o644))
+        };
+        write().map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    if Path::new("/run/systemd/system").exists() {
+        let started = Command::new("systemctl").args(["enable", "-q", "--now", "ai-sudo"]).status();
+        if !started.map_err(|e| format!("systemctl: {e}"))?.success() {
+            return Err("the service did not start. See: journalctl -u ai-sudo".into());
+        }
+    }
+    Ok(())
+}
+
+fn set_up(name: Option<&str>, new: bool) -> Result<(), String> {
     if !nix::unistd::geteuid().is_root() {
         return Err("only root can do this".into());
     }
+    let caller = std::env::var("SUDO_USER").ok().filter(|caller| caller != "root");
+    let name = name.or(caller.as_deref()).ok_or("say who approves: ai-sudo set-up NAME")?;
+    first_time(name)?;
     let rules = rules::read(Path::new(daemon::RULES))?;
     if !rules.approvers.iter().any(|a| a == name) {
         return Err(format!("{name} is not on the approvers list in {}", daemon::RULES));
@@ -226,6 +251,7 @@ fn set_up(name: &str, new: bool) -> Result<(), String> {
     files::replace(&path, &text)?;
     drop(screen);
     println!("ok: {name} approves with this app from now on");
+    println!("What the AI may see is in {}. Start one with: ai-sudo claude", daemon::RULES);
     Ok(())
 }
 
@@ -266,8 +292,10 @@ fn run(arguments: &[&str]) -> Result<(), String> {
             println!("ok: {} commands", rules.commands.len());
             Ok(())
         }
-        ["set-up", name] => set_up(name, false),
-        ["set-up", name, "--new"] => set_up(name, true),
+        ["set-up"] => set_up(None, false),
+        ["set-up", "--new"] => set_up(None, true),
+        ["set-up", name] => set_up(Some(name), false),
+        ["set-up", name, "--new"] => set_up(Some(name), true),
         ["--version"] => {
             println!("ai-sudo {}", env!("CARGO_PKG_VERSION"));
             Ok(())

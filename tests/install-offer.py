@@ -1,13 +1,14 @@
 """Installs in a throwaway machine as a person would, in a terminal: says yes, reads the key, types the code.
 
-install-offer.py MACHINE ANSWER"""
+install-offer.py MACHINE ANSWER ("package": installed as a package, so there is only the set-up)"""
 
 import base64, fcntl, hashlib, hmac, os, pty, re, struct, sys, termios, time
 
 pid, fd = pty.fork()
 if pid == 0:
     fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 45, 130, 0, 0))
-    os.execvp("podman", ["podman", "exec", "-it", "-e", "SUDO_USER=ann", sys.argv[1], "/new/install.sh"])
+    start = ["ai-sudo", "set-up"] if sys.argv[2] == "package" else ["/new/install.sh"]
+    os.execvp("podman", ["podman", "exec", "-it", "-e", "SUDO_USER=ann", sys.argv[1], *start])
 seen = ""
 
 
@@ -19,8 +20,9 @@ def until(text):
         seen += os.read(fd, 4096).decode(errors="replace")
 
 
-until("[Y/n] ")
-os.write(fd, sys.argv[2].encode() + b"\n")
+if sys.argv[2] != "package":
+    until("[Y/n] ")
+    os.write(fd, sys.argv[2].encode() + b"\n")
 if sys.argv[2] == "n":
     until("Later, connect")
 else:

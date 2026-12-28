@@ -43,8 +43,11 @@ jobs:
           scripts/ci.sh
           mv target/ai-sudo ai-sudo
           tar czf "ai-sudo-${{ matrix.machine }}.tar.gz" ai-sudo
+          mv "target/ai-sudo-${{ matrix.machine }}.rpm" .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ai-sudo-${{ matrix.machine }}
-          path: ai-sudo-${{ matrix.machine }}.tar.gz
+          path: |
+            ai-sudo-${{ matrix.machine }}.tar.gz
+            ai-sudo-${{ matrix.machine }}.rpm
           retention-days: 7

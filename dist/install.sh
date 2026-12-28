@@ -11,6 +11,7 @@ person=${1:-${SUDO_USER:-}}
 [[ -n "$person" && "$person" != root ]] || fail "say who approves: sudo ./install.sh YOUR-USERNAME"
 [[ "$person" =~ ^[a-z_][a-z0-9_-]*$ ]] && grep -q "^$person:" /etc/passwd || fail "there is no user $person on this machine"
 here=$(dirname "$(readlink -f "$0")")
+[[ ! -e /usr/bin/ai-sudo ]] || fail "it is installed as a package here: update it with dnf or rpm"
 "$here/ai-sudo" help >/dev/null || fail "the program does not run on this machine"
 
 install -d -m 755 /etc/ai-sudo
@@ -49,7 +50,6 @@ if [[ -t 0 && -t 1 ]]; then
   read -r -p "Connect it now? [Y/n] " answer
   if [[ "${answer,,}" != n* ]]; then
     /usr/local/sbin/ai-sudo set-up "$person" || fail "not connected yet. Try again with: $later"
-    echo "Now start an AI with: ai-sudo claude"
     exit 0
   fi
 fi

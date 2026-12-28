@@ -66,15 +66,31 @@ then run outside the box, and anything in the folders you list. More: [what it d
    for your code. A service that runs as root checks the code and runs that command, once.
 
 ## Install
-Any Linux with systemd, on x86_64 or aarch64:
+For x86_64 and aarch64, on any Linux with systemd. While you connect your authenticator app (see below), let no AI run
+outside the box.
+
+**AlmaLinux, Rocky, RHEL, CentOS Stream, Fedora:**
+
+```
+sudo dnf install https://github.com/AdrielleU/ai-sudo/releases/latest/download/ai-sudo-$(uname -m).rpm
+sudo ai-sudo set-up
+```
+
+The first line installs it, the second starts it and connects your authenticator app. Update: the first line again; your
+rules stay. Remove: `sudo dnf remove ai-sudo`; your rules stay in `/etc/ai-sudo`. The package is not signed.
+
+**Debian, Ubuntu and others:**
 
 ```
 curl -fsSL https://github.com/AdrielleU/ai-sudo/releases/latest/download/ai-sudo-$(uname -m).tar.gz | tar xz
 sudo ./ai-sudo/install.sh
 ```
 
-At the end it offers to connect your authenticator app (see below): do that while no AI runs outside the box. Each release
-has checksums (`SHA256SUMS`). The same two lines update it and keep your rules; `sudo ./ai-sudo/uninstall.sh` removes everything.
+At the end it offers to connect your authenticator app. The same two lines update it and keep your rules;
+`sudo ./ai-sudo/uninstall.sh` removes everything. Installed this way, the program is `/usr/local/sbin/ai-sudo`: use that
+where this page says `sudo ai-sudo` or `/usr/bin/ai-sudo`.
+
+Each release has checksums (`SHA256SUMS`).
 
 ## Rules
 `/etc/ai-sudo/rules.toml`, which only root can change. The box starts empty, so first list what the AI may see. For Claude
@@ -95,7 +111,7 @@ run = ["/usr/bin/systemctl", "restart", "{service}"]
 values.service = ["web.service", "mail.service"]
 ```
 
-After a change: `sudo /usr/local/sbin/ai-sudo check`, then `sudo systemctl restart ai-sudo`.
+After a change: `sudo ai-sudo check`, then `sudo systemctl restart ai-sudo`.
 
 Only listed commands with listed values exist; there is no shell. Programs and scripts in them must belong to root, and
 only root may be able to change them. `code = false` runs without a person: only for looking.
@@ -125,7 +141,7 @@ In the box `ssh web` then works, and so do `scp` and git to it. The first time i
 `[box]` rules there. In the server's `~/.ssh/authorized_keys`, put this before the key:
 
 ```
-restrict,pty,command="/usr/local/sbin/ai-sudo login" ssh-ed25519 AAAA...
+restrict,pty,command="/usr/bin/ai-sudo login" ssh-ed25519 AAAA...
 ```
 
 Whoever comes in with that key is then in a box there, and asks for more with `ai-sudo ask`, as here.
@@ -139,7 +155,7 @@ The project's git settings and hooks could start any program, so nothing outside
 copied to a clean repository in `/var/lib/ai-sudo-push` first.
 
 ## Authenticator app
-The install shows a **QR code** and a **secret key**. Scan the QR code with an authenticator
+The set-up shows a **QR code** and a **secret key**. Scan the QR code with an authenticator
 app, or type the secret key into it. Then enter the 6 digits that the app shows, and it is connected.
 
 - Any app for standard codes works: Google Authenticator, Microsoft Authenticator, Aegis, 2FAS, Bitwarden and others.
@@ -147,8 +163,8 @@ app, or type the secret key into it. Then enter the 6 digits that the app shows,
   So their clocks must be right.
 - Keep the app on another device than the one the AI runs on.
 - No QR code? Make the window larger (90 columns, 30 lines).
-- Not connected during the install, or for another person: `sudo /usr/local/sbin/ai-sudo set-up NAME`.
-- New QR code and key: `sudo /usr/local/sbin/ai-sudo set-up NAME --new`. The old one stops working at once.
+- For another person on the approvers list: `sudo ai-sudo set-up NAME`.
+- New QR code and key: `sudo ai-sudo set-up NAME --new`. The old one stops working at once.
 - A code counts once, for about a minute. 5 wrong ones stop that person's approvals for 15 minutes.
 
 ## Not in the box
