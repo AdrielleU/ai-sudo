@@ -93,7 +93,8 @@ What you give up: Docker and Podman do not work in the box, nor SSH to machines 
 | AlmaLinux, Rocky, RHEL, CentOS Stream, Fedora | `.rpm` |
 | Debian, Ubuntu | `.deb` |
 | Any other Linux with systemd | `.tar.gz` |
-| Windows, macOS | Not possible directly: the walls are part of Linux. Use a Linux virtual machine there |
+| Windows | The Linux inside Windows (WSL2): see below |
+| macOS | Not possible directly: the walls are part of Linux. Use a Linux virtual machine there |
 
 All for x86_64 (Intel, AMD) and aarch64 (ARM), from [the latest release](https://github.com/AdrielleU/ai-sudo/releases/latest).
 While you connect your authenticator app (see below), let no AI run outside the box.
@@ -127,6 +128,39 @@ sudo ./ai-sudo/install.sh
 At the end it offers to connect your authenticator app. The same two lines update it and keep your rules;
 `sudo ./ai-sudo/uninstall.sh` removes everything. Installed this way, the program is `/usr/local/sbin/ai-sudo`: use that
 where this page says `sudo ai-sudo` or `/usr/bin/ai-sudo`.
+
+**Windows:** the AI runs in the Linux that Windows brings along (WSL2). In PowerShell, once:
+
+```
+wsl --install -d Ubuntu-24.04
+```
+
+Open "Ubuntu" from the start menu, and there install the AI, and ai-sudo as for Ubuntu above. From then on, start it in
+Ubuntu with `ai-sudo claude`, or in PowerShell, in the folder of your project:
+
+```
+wsl -d Ubuntu-24.04 --exec bash -lc "ai-sudo claude"
+```
+
+- Your Windows folders are under `/mnt/c`. List the ones that the AI needs, like `"/mnt/c/Users/ann/projects"`. Folders
+  in the Linux itself are faster.
+- From the box no Windows program can be started, so tools that exist only for Windows do not work there.
+- A lock for the AI programs of Windows itself is in the works.
+
+## Other AIs
+`ai-sudo` starts any program in the box, with its arguments: `ai-sudo codex`, `ai-sudo gemini`. Under `[box]`, list the
+folder where it keeps its login and settings. If it is installed in your home folder or in `/opt`, list that under `read`.
+
+| AI | Start | `write` | Good to know |
+|---|---|---|---|
+| Claude Code | `ai-sudo claude` | `~/.claude` | See Rules below |
+| OpenAI Codex | `ai-sudo codex --dangerously-bypass-approvals-and-sandbox` | `~/.codex` | Its own sandbox can't run in a box, so it has to be off here. Never use that option without ai-sudo |
+| Gemini CLI | `ai-sudo gemini` | `~/.gemini` | |
+| OpenCode | `ai-sudo opencode` | `~/.config/opencode`, `~/.local/share/opencode`, `~/.local/state` | |
+| GitHub Copilot CLI | `ai-sudo copilot` | `~/.copilot` | |
+| Ollama | `ai-sudo ollama run MODEL` | `~/.ollama` | Its service runs outside the box, as before. Other AIs in the box can use it too, at `localhost:11434` |
+
+Checked: Claude Code and Ollama at work in the box, the others only that they start. Tell us what is missing.
 
 ## Rules
 `/etc/ai-sudo/rules.toml`, which only root can change. The box starts empty, so first list what the AI may see. For Claude
