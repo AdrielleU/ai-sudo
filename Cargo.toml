@@ -1,6 +1,6 @@
 [package]
 name = "ai-sudo"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 publish = false
 description = "Start an AI in a locked box; what it needs beyond that, a person approves with a code"

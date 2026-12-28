@@ -15,15 +15,17 @@ podman run --rm -v "$PWD:/src:z" -v ai-sudo-cargo:/usr/local/cargo/registry -w /
 rm -rf target/ai-sudo && mkdir target/ai-sudo
 cp target/release/ai-sudo dist/* target/ai-sudo/
 
-# The same as a package. An older compression, so that older systems can read it too.
+# The same as packages. An older compression, so that older systems can read them too.
 rpm=localhost/ai-sudo-rpm:almalinux-10
 podman image exists "$rpm" || printf '%s\n' 'FROM docker.io/library/almalinux:10' \
   'RUN dnf install -q -y rpm-build && dnf clean all' | podman build -q -t "$rpm" - >/dev/null
-rm -f target/*.rpm
+rm -f target/*.rpm target/*.deb
 podman run --rm -v "$PWD:/src:z" "$rpm" bash -euc '
   version=$(sed -n "s/^version = \"\(.*\)\"/\1/p" /src/Cargo.toml)
   rpmbuild -bb --quiet -D "version $version" -D "_topdir /tmp/rpm" -D "_binary_payload w9.gzdio" /src/scripts/ai-sudo.spec
-  cp /tmp/rpm/RPMS/*/*.rpm "/src/target/ai-sudo-$(uname -m).rpm"' && echo "ok      package"
+  cp /tmp/rpm/RPMS/*/*.rpm "/src/target/ai-sudo-$(uname -m).rpm"' && echo "ok      rpm"
+podman run --rm -v "$PWD:/src:z" -w /src docker.io/library/debian:13 sh -euc '
+  scripts/build-deb.sh "$(sed -n "s/^version = \"\(.*\)\"/\1/p" Cargo.toml)" "target/ai-sudo-$(uname -m).deb"' && echo "ok      deb"
 
 # The same program on different systems, an old one too, all at the same time. "privileged" is only as much as this
 # user has: the box needs to make namespaces in there. The systems with their tools are kept for the next time.
@@ -69,9 +71,17 @@ installing() {
   echo "ok: installed, updated and removed"
 }
 
-# The package, on a machine with systemd: $1 is the system, the rest is the command that installs it.
+# The package, on a machine with systemd: $1 is the system, $2 the command that removes it, the rest installs it.
 packaged() {
-  local machine system=$1; shift
+  local machine system=$1 remove=$2 file; shift 2
+  file=/new/ai-sudo-$(uname -m).rpm
+  if [[ $system != docker.io/almalinux/* ]]; then # these have no image with systemd of their own
+    file=${file%.rpm}.deb
+    podman image exists "localhost/ai-sudo-init:${system/:/-}" || printf '%s\n' "FROM docker.io/library/$system" \
+      'RUN apt-get -qq update && apt-get -qq install -y systemd systemd-sysv procps' 'CMD ["/sbin/init"]' |
+      podman build -q -t "localhost/ai-sudo-init:${system/:/-}" - >/dev/null
+    system=localhost/ai-sudo-init:${system/:/-}
+  fi
   machine=$(podman run -d --rm --systemd=always --cap-add SYS_PTRACE -v "$PWD/target:/new:ro" "$system")
   # shellcheck disable=SC2064
   trap "podman stop -t 2 $machine >/dev/null" EXIT
@@ -79,7 +89,7 @@ packaged() {
   want() { [[ "$2" == *"$1"* ]] || { echo "wanted '$1', got: $2"; exit 1; }; }
   for _ in $(seq 30); do [[ $(on systemctl is-system-running) =~ running|degraded ]] && break; sleep 1; done
   on useradd ann >/dev/null
-  want "Next: sudo ai-sudo set-up" "$(on "$@" "/new/ai-sudo-$(uname -m).rpm")"
+  want "Next: sudo ai-sudo set-up" "$(on "$@" "$file")"
   want "inactive" "$(on systemctl is-active ai-sudo)" # nothing runs before a person is connected
   want "say who approves" "$(on ai-sudo set-up)"
   want "there is no user bob" "$(on ai-sudo set-up bob)"
@@ -97,11 +107,11 @@ packaged() {
   want "ok)" "$(on runuser -u ann -- ai-sudo ask failed)"
   want "installed as a package" "$(on /new/ai-sudo/install.sh ann)"
   local before; before=$(on systemctl show -p MainPID ai-sudo)
-  want "" "$(on rpm -U --force "/new/ai-sudo-$(uname -m).rpm")" # an update: rules and app stay, the service restarts
+  if [[ $file == *.rpm ]]; then on rpm -U --force "$file"; else on dpkg -i "$file"; fi >/dev/null # an update: rules and app stay, the service restarts
   want "ok)" "$(on runuser -u ann -- ai-sudo ask failed)"
   [[ "$(on systemctl show -p MainPID ai-sudo)" != "$before" ]] || { echo "still the old one runs"; exit 1; }
   want "ann has one" "$(on ai-sudo set-up ann)"
-  on rpm -e ai-sudo >/dev/null
+  on $remove ai-sudo >/dev/null # two words
   want "inactive" "$(on systemctl is-active ai-sudo)"
   want "No such file" "$(on ls /usr/bin/ai-sudo)"
   want "rules.toml" "$(on ls /etc/ai-sudo)" # a person's own files stay
@@ -112,8 +122,10 @@ declare -A jobs
 start() { local name=$1; shift; (set -euo pipefail; "$@") >"target/${name/:/-}.log" 2>&1 & jobs[$name]=$!; }
 for system in ${SYSTEMS:-almalinux:10 almalinux:8 debian:13 ubuntu:24.04}; do start "$system" on_system "$system"; done
 start install installing
-start package-10 packaged docker.io/almalinux/10-init:10 dnf install -y
-start package-8 packaged docker.io/almalinux/8-init:8 rpm -i
+start package-10 packaged docker.io/almalinux/10-init:10 'rpm -e' dnf install -y
+start package-8 packaged docker.io/almalinux/8-init:8 'rpm -e' rpm -i
+start package-debian packaged debian:13 'dpkg -r' apt-get install -y
+start package-ubuntu packaged ubuntu:24.04 'dpkg -r' dpkg -i
 bad=0
 for name in "${!jobs[@]}"; do
   if wait "${jobs[$name]}"; then echo "ok      $name: $(tail -1 "target/${name/:/-}.log")"

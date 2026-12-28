@@ -11,7 +11,7 @@ person=${1:-${SUDO_USER:-}}
 [[ -n "$person" && "$person" != root ]] || fail "say who approves: sudo ./install.sh YOUR-USERNAME"
 [[ "$person" =~ ^[a-z_][a-z0-9_-]*$ ]] && grep -q "^$person:" /etc/passwd || fail "there is no user $person on this machine"
 here=$(dirname "$(readlink -f "$0")")
-[[ ! -e /usr/bin/ai-sudo ]] || fail "it is installed as a package here: update it with dnf or rpm"
+[[ ! -e /usr/bin/ai-sudo ]] || fail "it is installed as a package here: update that instead"
 "$here/ai-sudo" help >/dev/null || fail "the program does not run on this machine"
 
 install -d -m 755 /etc/ai-sudo
