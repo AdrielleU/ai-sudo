@@ -14,7 +14,7 @@ qrcodegen = "1.8"
 seccompiler = "0.5"
 serde_json = "1"
 sha1 = "0.11"
-signal-hook = "0.3"
+signal-hook = "0.4"
 toml = "0.8"
 zeroize = "1"
 
